@@ -421,7 +421,8 @@ class GarminSource:
             del store[key]
         return store
 
-    def daily(self, since: date, today: date, max_days: int = 45) -> dict[str, dict]:
+    # 25 days is ~75 official-API calls: a full re-read after a lost cache stays under Garmin's limit.
+    def daily(self, since: date, today: date, max_days: int = 25) -> dict[str, dict]:
         store: dict[str, dict] = self.cache.setdefault("daily", {})
         fetched: dict[str, str] = self.cache.setdefault("daily_fetched", {})
         todo = []
