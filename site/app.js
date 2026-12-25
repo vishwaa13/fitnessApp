@@ -887,17 +887,30 @@
       meal: item.id || null, time: date === localToday() ? hhmm(new Date()) : null, updated: stamp(), deleted: false });
   }
   const setEntry = (id, deleted) => foodPut("entries", { ...food.log.entries[id], deleted, updated: stamp() });
+  // Lunch and dinner share their options (not what you ate): an option added to one shows under both.
+  const MIRRORED = ["lunch", "dinner"];
+  const slotsFor = slot => (MIRRORED.includes(slot) ? MIRRORED : [slot]);
   function saveOption(slot, item) {
     const id = "m-" + newId();
-    foodPut("meals", { id, name: item.name, kcal: +item.kcal || 0, protein: +item.protein || 0, slots: [slot], updated: stamp(), deleted: false });
+    foodPut("meals", { id, name: item.name, kcal: +item.kcal || 0, protein: +item.protein || 0, slots: slotsFor(slot), updated: stamp(), deleted: false });
     return id;
   }
-  const removeOption = m => foodPut("meals", { ...m, deleted: true, updated: stamp() });
+  // Removing a lunch/dinner option removes it from both, including a same-named copy saved to the other.
+  const removeOption = m => (m.twins || [m]).forEach(x => foodPut("meals", { ...x, deleted: true, updated: stamp() }));
   function mealOptions(slot) {
     const all = {};
     for (const m of (DATA.food && DATA.food.meals) || []) all[m.id] = { ...m };
     for (const [id, m] of Object.entries(food.log.meals || {})) all[id] = { ...(all[id] || {}), ...m };
-    return Object.values(all).filter(m => !m.deleted && (m.slots || ["misc"]).includes(slot));
+    const want = slotsFor(slot);
+    const byName = new Map();
+    for (const m of Object.values(all)) {
+      if (m.deleted || !(m.slots || ["misc"]).some(s => want.includes(s))) continue;
+      const k = m.name.trim().toLowerCase();
+      const seen = byName.get(k);
+      if (!seen) byName.set(k, { ...m, twins: [m] });
+      else { seen.twins.push(m); if (String(m.updated || "") > String(seen.updated || "")) Object.assign(seen, m, { twins: seen.twins }); }
+    }
+    return [...byName.values()];
   }
   const entriesOn = date => Object.values(food.log.entries).filter(e => !e.deleted && e.date === date)
     .sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")) || String(a.updated).localeCompare(String(b.updated)));
@@ -988,15 +1001,18 @@
     paintWeek();
     paintSync();
   }
+  // "2,500" for a single target, "2,850–3,100" for a range.
+  const goalText = r => (r[0] === r[1] ? kc(r[0]) : `${kc(r[0])}–${kc(r[1])}`);
   function meter(label, value, range, unit) {
     const head = h("div", { class: "meter-head" }, h("span", { class: "tile-label" }, label),
-      h("span", { class: "meter-val" }, h("b", null, kc(value) + unit), range ? ` of ${kc(range[0])}–${kc(range[1])}${unit}` : ""));
+      h("span", { class: "meter-val" }, h("b", null, kc(value) + unit), range ? ` of ${goalText(range)}${unit}` : ""));
     if (!range) return h("div", { class: "meter" }, head);
     const [lo, hi] = range, top = Math.max(hi * 1.15, value);
-    const state = value < lo ? `${kc(lo - value)}–${kc(hi - value)}${unit} to go` : value > hi ? `${kc(value - hi)}${unit} over your target` : "In your target range";
+    const togo = lo === hi ? kc(lo - value) : `${kc(lo - value)}–${kc(hi - value)}`;
+    const state = value < lo ? `${togo}${unit} to go` : value > hi ? `${kc(value - hi)}${unit} over your target` : lo === hi ? "On target" : "In your target range";
     return h("div", { class: "meter" }, head,
-      h("div", { class: "meter-track", role: "img", "aria-label": `${label} ${kc(value)}${unit}, target ${kc(lo)} to ${kc(hi)}${unit}` },
-        h("span", { class: "meter-band", style: `left:${(lo / top) * 100}%;width:${((hi - lo) / top) * 100}%` }),
+      h("div", { class: "meter-track", role: "img", "aria-label": `${label} ${kc(value)}${unit}, target ${goalText(range)}${unit}` },
+        h("span", { class: "meter-band", style: `left:${(lo / top) * 100}%;width:${Math.max(0.8, ((hi - lo) / top) * 100)}%` }),
         h("span", { class: "meter-fill", style: `width:${Math.min(100, (value / top) * 100)}%` })),
       h("span", { class: "tile-detail" }, state));
   }
@@ -1157,8 +1173,8 @@
         avgK == null ? "Nothing logged this week" : `Average ${kc(avgK)} kcal a day over ${logged.length} logged day${logged.length === 1 ? "" : "s"}`,
         h("div", { class: "nav-pair" }, nav(1, "Earlier week"), nav(-1, "Later week"))),
       logged.length ? h("div", { class: "tiles" },
-        tile("Average calories", `${kc(avgK)}`, t.kcal ? `kcal a day · target ${kc(t.kcal[0])}–${kc(t.kcal[1])}` : "kcal a day"),
-        tile("Average protein", `${kc(avg("protein"))} g`, t.protein ? `a day · target ${kc(t.protein[0])}–${kc(t.protein[1])} g` : "a day"),
+        tile("Average calories", `${kc(avgK)}`, t.kcal ? `kcal a day · target ${goalText(t.kcal)}` : "kcal a day"),
+        tile("Average protein", `${kc(avg("protein"))} g`, t.protein ? `a day · target ${goalText(t.protein)} g` : "a day"),
         tile("Days logged", `${logged.length} of ${dates.filter(d => d <= today).length}`, "averages count only these days"),
         drinks.length ? tile("Alcohol", drinksText(drinks.length), `${kc(sum(drinks, "kcal"))} kcal · ${drinkDays} evening${drinkDays === 1 ? "" : "s"}`) : null) : null,
       h("div", { class: "fw" },
@@ -1166,11 +1182,11 @@
         rows.map(r => [
           h("span", { class: "wd-day" + (r.d === today ? " hl" : "") }, WEEKDAYS[(C.parseDay(r.d).getDay() + 6) % 7]),
           h("div", { class: "fw-track", "aria-hidden": "true" },
-            t.kcal ? h("span", { class: "meter-band", style: `left:${(t.kcal[0] / top) * 100}%;width:${((t.kcal[1] - t.kcal[0]) / top) * 100}%` }) : null,
+            t.kcal ? h("span", { class: "meter-band", style: `left:${(t.kcal[0] / top) * 100}%;width:${Math.max(0.8, ((t.kcal[1] - t.kcal[0]) / top) * 100)}%` }) : null,
             r.kcal ? h("span", { class: "meter-fill", style: `width:${(r.kcal / top) * 100}%` }) : null),
           h("span", { class: "num" }, r.xs.length ? kc(r.kcal) : (r.d > today ? "" : "–")),
           h("span", { class: "num muted" }, r.xs.length ? `${kc(r.protein)} g` : "")])),
-      t.kcal ? h("div", { class: "legend" }, h("span", null, h("i", { class: "box", style: "background:var(--accent);opacity:.25" }), `Target ${kc(t.kcal[0])}–${kc(t.kcal[1])} kcal`)) : null,
+      t.kcal ? h("div", { class: "legend" }, h("span", null, h("i", { class: "box", style: "background:var(--accent);opacity:.25" }), `Target ${goalText(t.kcal)} kcal`)) : null,
       items.length ? [sect(drinks.length ? "What you ate and drank" : "What you ate"), h("div", { class: "rows" }, items.map(x => h("div", { class: "row" },
         h("div", null, h("span", { class: "row-title" }, x.name), h("span", { class: "muted small" }, ` × ${x.n}`)),
         h("span", { class: "num small" }, macro(x)))))] : null);

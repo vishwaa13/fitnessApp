@@ -137,8 +137,8 @@ recovery:
 # Targets are [low, high] per day.
 food:
   targets:
-    kcal: [2850, 3100]
-    protein: [200, 220]
+    kcal: 2500
+    protein: 150
   # Changing kcal or protein here changes the option, not what you already logged.
   meals:
     - {name: "Granola (150 g) + milk", kcal: 750, protein: 40, slots: [breakfast]}
@@ -146,10 +146,8 @@ food:
     - {name: "Potato meal (chicken thigh)", kcal: 980, protein: 56, slots: [lunch, dinner]}
     - {name: "Potato meal (chicken breast)", kcal: 875, protein: 65, slots: [lunch, dinner]}
     - {name: "Skyr bowl (skyr + whey)", kcal: 245, protein: 44, slots: [snacks]}
-    # 120-160 kcal for most brands; richer ones like Cocio are ~155.
-    - {name: "Kakaomælk (200 ml)", kcal: 140, protein: 7, slots: [snacks]}
-    # A mug: 250 ml letmælk + ~20 g cocoa drink powder. With whole milk it's ~235 kcal.
-    - {name: "Hot chocolate (250 ml)", kcal: 190, protein: 9, slots: [snacks]}
+    # Removed for now (not used since November): Kakaomælk (200 ml) 140 kcal / 7 g,
+    # Hot chocolate (250 ml) 190 kcal / 9 g. Add them back from the site's Other… form.
     # Alcohol: kcal per drink. Each tap logs one drink; they count in the alcohol stats too.
     - {name: "Beer (33 cl)", kcal: 140, protein: 1, slots: [alcohol]}
     - {name: "Wine (15 cl glass)", kcal: 125, protein: 0, slots: [alcohol]}

@@ -31,7 +31,7 @@ def test_config_defaults_add_up_to_the_planned_day():
     by_slot = {slot: {m["name"]: m for m in out["meals"] if slot in m["slots"]} for slot in food.SLOTS}
     assert list(by_slot["breakfast"]) == ["Granola (150 g) + milk"]
     assert by_slot["dinner"] == by_slot["lunch"] and by_slot["misc"] == {}
-    assert list(by_slot["snacks"]) == ["Skyr bowl (skyr + whey)", "Kakaomælk (200 ml)", "Hot chocolate (250 ml)"]
+    assert list(by_slot["snacks"]) == ["Skyr bowl (skyr + whey)"]          # unused snacks cleared out
     granola, skyr = by_slot["breakfast"]["Granola (150 g) + milk"], by_slot["snacks"]["Skyr bowl (skyr + whey)"]
     thigh, breast = by_slot["lunch"]["Potato meal (chicken thigh)"], by_slot["lunch"]["Potato meal (chicken breast)"]
     # 250 g potatoes instead of 330 g: 80 g x 0.77 kcal/g ~ 62 kcal and ~1.5 g protein less per meal.
@@ -39,8 +39,7 @@ def test_config_defaults_add_up_to_the_planned_day():
     thigh_day = granola["kcal"] + 2 * thigh["kcal"] + skyr["kcal"]
     breast_protein = granola["protein"] + 2 * breast["protein"] + skyr["protein"]
     assert (thigh_day, breast_protein) == (2955, 214)
-    lo, hi = out["targets"]["kcal"]
-    assert lo <= thigh_day <= hi
+    assert out["targets"] == {"kcal": [2500, 2500], "protein": [150, 150]}   # a single number per day
 
 
 class _Resp:
