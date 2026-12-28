@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from . import cache as cache_mod
 from . import alcohol as alcohol_mod
-from . import food, garmin_session, gymload, injury, overload, readiness, recovery, sleep, tournaments, weekly
+from . import food, garmin_session, gymload, injury, mirror, overload, readiness, recovery, sleep, tournaments, weekly
 from .crypto import encrypt_json
 from .gymlog import Session, parse_drinks, parse_gym_log, parse_soreness, parse_tags_note
 from .util import d, has_keyword
@@ -305,6 +305,7 @@ def run(cfg: dict, out_dir: Path, cache_path: Path, *, dry_run: bool = False,
     # --- Food sheet: just check it answers; the site reads and writes it --------
     food_url = os.getenv("FOOD_SHEET_URL", "").strip()
     logged_drinks: dict[str, dict[str, float]] = {}
+    food_log: dict = {}
     if food_url:
         if food.settings(cfg, food_url)["store"]["url"]:
             sources["food_sheet"], counts, food_log = food.check_sheet(food_url)
@@ -424,6 +425,10 @@ def run(cfg: dict, out_dir: Path, cache_path: Path, *, dry_run: bool = False,
             log.error("Garmin session not published: %s", type(exc).__name__)
     if passphrase:
         cache_mod.save(cache_path, state, passphrase)
+    # Last, once the dashboard and its state are safely written: the app's database (optional).
+    app_db = os.getenv("APP_DATABASE_URL", "").strip()
+    if app_db and not dry_run:
+        mirror.copy(app_db, data, state, food_log, {"gym logs": gym_text})
     log.info("Done: %s, %d Garmin calls", ", ".join(f"{k}={v}" for k, v in sources.items()),
              garmin.total_calls if garmin else 0)
     return data

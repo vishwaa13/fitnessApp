@@ -67,6 +67,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_CODE: ${{ secrets.GEMINI_API_CODE }}
           FOOD_SHEET_URL: ${{ secrets.FOOD_SHEET_URL }}
+          APP_DATABASE_URL: ${{ secrets.APP_DATABASE_URL }}
         run: python -m fitapp --out site/data ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Save state for the next run

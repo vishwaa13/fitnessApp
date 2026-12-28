@@ -268,6 +268,15 @@ the encrypted dashboard data and never appears in this public repository. If you
 change the script, use **Deploy → Manage deployments → Edit → New version** so the
 URL stays the same.
 
+## App database (optional)
+
+The dashboard is becoming an app ([plan](docs/app-move.md)). With the
+`APP_DATABASE_URL` secret set to a Postgres connection string, each refresh also
+copies its data there. The dashboard itself doesn't change, and a failed copy
+never stops it. On Supabase, use the **pooler** connection string: GitHub's
+runners can't reach the direct one. The data in the database isn't encrypted with
+your passphrase, so treat the connection string like a password.
+
 ## Run it locally
 
 ```bash
