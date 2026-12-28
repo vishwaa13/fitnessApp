@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from . import cache as cache_mod
 from . import alcohol as alcohol_mod
-from . import food, gymload, injury, overload, readiness, recovery, sleep, tournaments, weekly
+from . import food, garmin_session, gymload, injury, overload, readiness, recovery, sleep, tournaments, weekly
 from .crypto import encrypt_json
 from .gymlog import Session, parse_drinks, parse_gym_log, parse_soreness, parse_tags_note
 from .util import d, has_keyword
@@ -415,6 +415,13 @@ def run(cfg: dict, out_dir: Path, cache_path: Path, *, dry_run: bool = False,
         garmin.save_tokens()
 
     _write_outputs(data, out_dir, passphrase, plain_path)
+    # A login for the Garmin MCP server in Claude Code sessions (optional).
+    session_key = os.getenv("GARMIN_SESSION_KEY", "").strip()
+    if session_key and garmin is not None and garmin.api is not None:
+        try:
+            garmin_session.publish(garmin, out_dir, session_key)
+        except Exception as exc:  # noqa: BLE001 - never let this stop the dashboard
+            log.error("Garmin session not published: %s", type(exc).__name__)
     if passphrase:
         cache_mod.save(cache_path, state, passphrase)
     log.info("Done: %s, %d Garmin calls", ", ".join(f"{k}={v}" for k, v in sources.items()),

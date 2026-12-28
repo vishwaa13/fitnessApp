@@ -78,6 +78,31 @@ If either connection fails, the other keeps working and the dashboard shows a
 banner saying what's affected. Garmin emails you a week before the key expires:
 make a new one and update the secret.
 
+### 3b. Garmin MCP in Claude Code sessions (optional)
+Lets a scheduled Claude Code task use the Garmin MCP server without its login going stale. Garmin replaces
+the refresh token each time it's used, so a copy saved in an environment variable stops working after about
+a day. Instead, each dashboard run publishes a fresh access token (about 23 hours, no refresh token) as
+`data/garmin_session.enc.json`, and the session decrypts it before the MCP server starts.
+
+1. On your own computer, run `python scripts/garmin_session.py key` (needs `pip install cryptography`).
+2. Save the printed key as the repository secret `GARMIN_SESSION_KEY`, and as an environment variable with
+   the same name in the Claude Code environment.
+3. In that environment's setup script, make the Garmin launcher fetch the login first:
+
+```sh
+#!/bin/sh
+export PATH="$HOME/.local/bin:$PATH"
+uv run -q --no-project --python 3.12 --with cryptography==50.0.2 \
+  python /home/user/fitnessApp/scripts/garmin_session.py fetch
+exec uvx --python 3.12 --from git+https://github.com/Taxuspt/garmin_mcp@<commit> garmin-mcp
+```
+
+4. Remove the old `GARMIN_MCP_TOKENS` variable, and run **Refresh dashboard** once.
+
+The token can read and change your Garmin account and the site is public, so the key must be the random one
+from step 1; a passphrase is refused. If the key leaks, make a new one in both places and run the workflow.
+To turn this off, delete the secret: the next run stops publishing the file.
+
 ### 4. Google Calendar (for the readiness swapper)
 1. In [Google Cloud Console](https://console.cloud.google.com/) create a project, enable the **Google Calendar API**, then
    **IAM & Admin → Service accounts → Create**. Open it, **Keys → Add key → JSON**.
