@@ -26,7 +26,8 @@ def detect_home(activities: list[dict], cfg: dict) -> tuple[float, float] | None
     home = (cfg.get("athlete") or {}).get("home")
     if home and home.get("lat") is not None:
         return (float(home["lat"]), float(home["lon"]))
-    pts = Counter((round(a["lat"], 1), round(a["lon"], 1)) for a in activities
+    # Oldest first, so a tie doesn't depend on the order the activities were stored in.
+    pts = Counter((round(a["lat"], 1), round(a["lon"], 1)) for a in sorted(activities, key=lambda a: a["start"])
                   if a.get("lat") is not None and a.get("lon") is not None)
     return pts.most_common(1)[0][0] if pts else None
 

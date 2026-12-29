@@ -62,7 +62,8 @@ def _name(acts: list[dict], cfg: dict, start: date) -> str:
     # A word that appears in most activity names ("Burla game 3") is a good label.
     words = Counter()
     for a in acts:
-        for w in set(re.findall(r"[A-Za-z][A-Za-z']{2,}", a.get("name") or "")):
+        # Each word once, in the order written: a set's order changes from run to run, and so did the name on a tie.
+        for w in dict.fromkeys(re.findall(r"[A-Za-z][A-Za-z']{2,}", a.get("name") or "")):
             if w.lower() not in {"game", "match", "ultimate", "frisbee", "the", "and", "vs", "day",
                                  "final", "semi", "quarter", "pool", "other", "running", "walk"}:
                 words[w] += 1

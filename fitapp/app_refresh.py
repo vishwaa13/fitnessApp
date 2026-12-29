@@ -74,6 +74,15 @@ def _save_state(conn, state: dict, tokens: str) -> None:
         mirror._upsert(cur, "memory", "key", ("doc",), list(own.items()))
 
 
+def _fields(a: Any, b: Any, path: str = "") -> set[str]:
+    """Names of the fields that differ, never their values: this ends up in a log."""
+    if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys() and not any(k[:1].isdigit() for k in a):
+        return set().union(*(_fields(a[k], b[k], k) for k in a)) if a else set()
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return set().union(*(_fields(x, y, path) for x, y in zip(a, b))) if a else set()
+    return set() if a == b else {path or "different entries"}
+
+
 def compare(ours: dict, theirs: dict) -> list[str]:
     """Which parts of the screens differ, leaving out what may rightly change between two
     refreshes a while apart: today, and whether something was uploaded or applied."""
@@ -97,8 +106,9 @@ def compare(ours: dict, theirs: dict) -> list[str]:
     out = []
     for name, part in parts.items():
         try:
-            if part(ours) != part(theirs):
-                out.append(name)
+            a, b = part(ours), part(theirs)
+            if a != b:
+                out.append(f"{name} ({', '.join(sorted(_fields(a, b)))})")
         except (KeyError, TypeError):
             out.append(f"{name} (missing)")
     # On different days everything shifts by one: only the same day is a fair comparison.
