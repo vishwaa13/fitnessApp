@@ -7,6 +7,7 @@
   const PASS_KEY = "morningcheck.pass";
   const TABS = [["today", "Today"], ["food", "Food"], ["month", "Month"], ["events", "Events"], ["recovery", "Recovery"], ["tournaments", "Tournaments"], ["strength", "Strength"], ["load", "Load & injury"]];
   let DATA = null;
+  let CAN_REFRESH = false;  // only in the app, once it does its own refreshing
   let PASS = null;          // kept in memory to seal the food log with the same passphrase
   let recRange = 90;
   let recMetric = "hrv";
@@ -91,9 +92,19 @@
     app.replaceChildren(h("div", { class: "lock" }, h("h2", null, "No data yet"),
       h("p", { class: "note" }, "The daily GitHub Action hasn't published anything. Run the \"Refresh dashboard\" workflow once from the Actions tab.")));
   }
+  function refreshButton() {
+    const say = h("span", { role: "status" });
+    const btn = h("button", { class: "linkbtn", onclick: async () => {
+      btn.disabled = true; btn.textContent = "Refreshing…"; say.textContent = "";
+      const problem = await window.AppSession.refresh();
+      if (!problem) return location.reload();
+      btn.disabled = false; btn.textContent = "Refresh now"; say.textContent = problem;
+    } }, "Refresh now");
+    return [btn, say];
+  }
   async function openApp() {
-    const { data, problem, signIn } = await window.AppSession.load();
-    if (data) return start(data);
+    const { data, problem, signIn, canRefresh } = await window.AppSession.load();
+    if (data) { CAN_REFRESH = canRefresh; return start(data); }
     app.replaceChildren(h("div", { class: "lock" },
       h("p", { class: "eyebrow" }, "Morning Check"), h("h2", null, signIn ? "Sign in to your app" : "Can't open the app right now"),
       problem ? h("p", { class: "note", role: "alert" }, problem) : null,
@@ -153,6 +164,7 @@
       h("div", { class: "top-meta" },
         h("span", null, "Updated " + gen.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })),
         ageH > 26 && !d.demo ? chip("amber", "Stale") : null,
+        CAN_REFRESH ? refreshButton() : null,
         window.AppSession ? h("button", { class: "linkbtn", onclick: () => window.AppSession.signOut() }, "Sign out") : null,
         !d.demo && store.get(PASS_KEY) ? h("button", { class: "linkbtn", onclick: () => { store.del(PASS_KEY); location.reload(); } }, "Lock") : null));
     const banner = d.demo

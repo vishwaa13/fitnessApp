@@ -57,7 +57,7 @@ def test_the_garmin_login_is_never_copied_and_other_roles_are_shut_out(conn):
     assert "SECRET-LOGIN" not in dump and "garmin_tokens" not in dump
     tables = conn.execute("select relname, relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace "
                           "where n.nspname = 'app' and relkind = 'r'").fetchall()
-    assert len(tables) == 7 and all(rls for _, rls in tables)
+    assert len(tables) == 9 and all(rls for _, rls in tables)
 
 
 @needs_db

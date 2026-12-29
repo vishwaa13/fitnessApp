@@ -47,6 +47,13 @@ async function open(browser, dir, opts) {
       await api({ method: req.method(), headers: req.headers() }, r);
       return route.fulfill({ status: r.statusCode, headers: r.h, body: r.b });
     }
+    if (isApp && u.pathname === "/api/refresh") {
+      auth.asked = [...(auth.asked || []), [req.method(), user((req.headers().authorization || "").slice(7)) ? "signed in" : "no"].join(" ")];
+      await new Promise(r => setTimeout(r, 300));
+      if (auth.fail) return route.fulfill({ status: 502, json: { error: "The refresh failed. Your last data is still here." } });
+      await db.query("insert into app.snapshots (doc) values ($1)", [{ ...demo, generated_at: new Date().toISOString() }]);
+      return route.fulfill({ json: { status: "ok" } });
+    }
     if (u.pathname === "/data/data.enc.json" && !isApp) return route.fulfill({ json: sealed });
     const p = path.join(root, dir, u.pathname === "/" ? "index.html" : u.pathname);
     return fs.existsSync(p) ? route.fulfill({ path: p }) : route.fulfill({ status: 404, body: "" });
@@ -58,8 +65,8 @@ async function open(browser, dir, opts) {
   await page.goto("http://localhost/#food");
   return page;
 }
+const db = new Client({ connectionString: process.env.TEST_DATABASE_URL });
 (async () => {
-  const db = new Client({ connectionString: process.env.TEST_DATABASE_URL });
   await db.connect();
   await db.query("drop schema if exists app cascade; create schema app; create table app.snapshots (id bigint generated always as identity, doc json)");
   await db.query("insert into app.snapshots (doc) values ($1)", [demo]);
@@ -85,6 +92,17 @@ async function open(browser, dir, opts) {
       await app.reload(); await app.waitForSelector(".tabs"); check(true, "stays signed in after a reload");
       await app.evaluate(() => { const k = "morningcheck.session", s = JSON.parse(localStorage[k]); s.until = 0; localStorage[k] = JSON.stringify(s); });
       await app.reload(); await app.waitForSelector(".tabs"); check(auth.renewals === 1, "an expired session renews itself, once");
+      check(await app.locator("text=Refresh now").count() === 0, "no Refresh now while the app's refresh is off");
+      process.env.APP_REFRESH = "on"; await app.reload(); await app.waitForSelector("text=Refresh now");
+      auth.fail = true; await app.click("text=Refresh now"); await app.waitForSelector("text=Refreshing…");
+      await app.waitForSelector("text=The refresh failed. Your last data is still here.");
+      check(await app.locator(".tabs").count() === 1 && await app.locator("text=Refresh now").isEnabled(), "a failed refresh says so and keeps the screens");
+      const updated = () => app.locator(".top-meta span").first().textContent(), was = await updated();
+      if (process.env.SHOTS) await app.screenshot({ path: `${process.env.SHOTS}/refresh.png` });
+      auth.fail = false; await app.click("text=Refresh now"); await app.waitForFunction(w => { const e = document.querySelector(".top-meta span"); return e && e.textContent !== w; }, was);
+      check(auth.asked.join() === "POST signed in,POST signed in", "Refresh now asks once, signed in, and shows the new data");
+      delete process.env.APP_REFRESH;
+      await db.query("delete from app.snapshots where id > 1");      // the next round compares the same data again
       await app.click("text=Sign out"); await app.waitForSelector("text=Sign in with Google");
       check(await app.evaluate(() => !localStorage["morningcheck.session"]) && !(await app.content()).includes("Resting HR"), "signing out clears the session and the data");
       auth.who = "stranger@example.com"; await app.click("text=Sign in with Google"); await app.waitForSelector("text=can't open the app");

@@ -6,10 +6,10 @@ and can be turned off again.
 
 ## Rule for the overlap
 
-One system signs in to Garmin and one system writes. Garmin replaces the login's
-refresh token on every use, so two users of it log each other out, and two
-writers would move sessions or upload workouts twice. Until step 4 that system
-is the existing GitHub refresh.
+Each system has its own Garmin login, and one system writes. Garmin replaces a
+login's refresh token on every use, so two users of the same one log each other
+out, and two writers would move sessions or upload workouts twice. Until step 4
+the writer is the existing GitHub refresh.
 
 ## Steps
 
@@ -19,10 +19,11 @@ is the existing GitHub refresh.
    Food is still saved to the Google Sheet, so both sites show the same log.
 3. **Compare.** Both run side by side; every line of the checklist has to match
    for at least 7 days in a row.
-4. **Switch the refresh.** The app takes over Garmin and the writing; the GitHub
-   schedule is turned off in the same step. Back: turn the schedule on again.
-   `GARMIN_SESSION_KEY` (the Garmin MCP login) moves with it.
-5. **Retire** the old site once you've stopped opening it.
+4. **Switch the refresh** with `APP_REFRESH` in Vercel (below). The GitHub refresh
+   keeps running but only reads, so the old site stays current and the Garmin MCP
+   login keeps being handed over. Back: set `APP_REFRESH` to `watch` or `off`.
+5. **Retire** the old site once you've stopped opening it. Its refresh also hands
+   the Garmin login to the MCP server (`GARMIN_SESSION_KEY`): move that first.
 
 New features (Strava, logging in the app, notifications) come after step 4.
 
@@ -38,6 +39,29 @@ New features (Strava, logging in the app, notifications) come after step 4.
   as the `APP_DATABASE_URL` GitHub secret) and `APP_OWNER_EMAIL`.
 - `tests/app/parity.js` opens every tab in both versions with the same data and
   compares them. Run it after changing a screen or the sign-in.
+
+## Step 4: the app's own refresh
+
+`api/refresh.py` runs `fitapp/app_refresh.py`, which uses the same engine as the
+dashboard (`pipeline.refresh`) with its memory in Postgres. Vercel calls it once
+an hour from 5 to 22 Copenhagen time, within 15 minutes of the set time.
+`APP_REFRESH` decides what it does; a change needs a redeploy:
+
+| Value | What happens |
+|---|---|
+| `off`, or not set | Nothing. |
+| `watch` | Reads everything and compares its result with the dashboard's (`app.trials`). Changes nothing on Garmin or in the calendar; the app keeps showing the dashboard's data. |
+| `on` | The app does the whole job and shows "Refresh now". The dashboard's refresh only reads. |
+
+- **Nothing happens twice.** Both share the record of moved sessions, uploads and
+  descriptions. Switch over between refreshes, not during one.
+- **If the app stops,** the dashboard's refresh takes the writing back after 26
+  hours, or at its next run if you set `watch`. After `off` it is 26 hours.
+- **Its own Garmin login.** Run `python scripts/garmin_login.py` again and save the
+  result only in Vercel. The dashboard's login is recognised and refused.
+- **Secrets it needs in Vercel:** the same names and values as in GitHub, except
+  `GARMIN_TOKENS`, and without `DASHBOARD_PASSPHRASE`, `APP_DATABASE_URL` and
+  `GARMIN_SESSION_KEY`.
 
 ## Checklist: what must work the same
 
