@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "garmin": {
+      "command": "sh",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/scripts/garmin_mcp.sh"]
+    }
+  }
+}

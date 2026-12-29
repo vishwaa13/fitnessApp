@@ -87,16 +87,9 @@ a day. Instead, each dashboard run publishes a fresh access token (about 23 hour
 1. On your own computer, run `python scripts/garmin_session.py key` (needs `pip install cryptography`).
 2. Save the printed key as the repository secret `GARMIN_SESSION_KEY`, and as an environment variable with
    the same name in the Claude Code environment.
-3. In that environment's setup script, make the Garmin launcher fetch the login first:
-
-```sh
-#!/bin/sh
-export PATH="$HOME/.local/bin:$PATH"
-uv run -q --no-project --python 3.12 --with cryptography==50.0.2 \
-  python /home/user/fitnessApp/scripts/garmin_session.py fetch
-exec uvx --python 3.12 --from git+https://github.com/Taxuspt/garmin_mcp@<commit> garmin-mcp
-```
-
+3. Nothing to install: `.mcp.json` registers the server, and `scripts/garmin_mcp.sh` fetches the login and
+   starts it in each new session. If the environment's setup script has its own Garmin lines, remove them.
+   Claude Code may ask you once to approve the project's `garmin` server.
 4. Remove the old `GARMIN_MCP_TOKENS` variable, and run **Refresh dashboard** once.
 
 The token can read and change your Garmin account and the site is public, so the key must be the random one
