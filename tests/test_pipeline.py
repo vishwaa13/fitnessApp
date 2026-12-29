@@ -115,8 +115,15 @@ def fakes(monkeypatch):
     monkeypatch.setenv("DASHBOARD_PASSPHRASE", "test pass")
 
 
+def test_watch_workouts_stay_off_as_configured(tmp_path, fakes):
+    pipeline.run(load_config(), tmp_path / "site", tmp_path / "state.enc.json", now=NOW)
+    g = FakeGarmin.instances[-1]
+    assert not g.uploaded and not g.scheduled
+
+
 def test_run_publishes_encrypted_data_and_acts_once_per_day(tmp_path, fakes):
     cfg = load_config()
+    cfg["overload"].update(upload_to_garmin=True, schedule_on_calendar=True)
     cfg["tournaments"]["manual"] = []  # independent of whatever events config.yml lists
     out, cache = tmp_path / "site", tmp_path / "state.enc.json"
     data = pipeline.run(cfg, out, cache, now=NOW)
@@ -168,6 +175,7 @@ def test_food_sheet_is_checked_but_its_url_stays_out_of_logs_and_sources(tmp_pat
 
 def test_suggest_mode_and_dry_run_leave_calendar_alone(tmp_path, fakes):
     cfg = load_config()
+    cfg["overload"].update(upload_to_garmin=True, schedule_on_calendar=True)
     cfg["readiness"]["mode"] = "suggest"
     data = pipeline.run(cfg, tmp_path / "a", tmp_path / "c1.json", now=NOW)
     assert data["today"]["actions"][0]["status"] == "suggested"

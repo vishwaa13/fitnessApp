@@ -21,6 +21,7 @@ def cfg(fakes, monkeypatch):  # noqa: F811
     monkeypatch.setenv("APP_DATABASE_URL", "")
     c = load_config()
     c["tournaments"]["manual"] = []
+    c["overload"].update(upload_to_garmin=True, schedule_on_calendar=True)      # so that a write would show
     return c
 
 
