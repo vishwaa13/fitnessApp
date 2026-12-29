@@ -102,6 +102,7 @@ const db = new Client({ connectionString: process.env.TEST_DATABASE_URL });
       auth.fail = false; await app.click("text=Refresh now"); await app.waitForFunction(w => { const e = document.querySelector(".top-meta span"); return e && e.textContent !== w; }, was);
       check(auth.asked.join() === "POST signed in,POST signed in", "Refresh now asks once, signed in, and shows the new data");
       delete process.env.APP_REFRESH;
+      await db.query("delete from app.snapshots where id > 1");      // the next round compares the same data again
       await app.click("text=Sign out"); await app.waitForSelector("text=Sign in with Google");
       check(await app.evaluate(() => !localStorage["morningcheck.session"]) && !(await app.content()).includes("Resting HR"), "signing out clears the session and the data");
       auth.who = "stranger@example.com"; await app.click("text=Sign in with Google"); await app.waitForSelector("text=can't open the app");
