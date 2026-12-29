@@ -40,7 +40,14 @@ create table if not exists app.notes (
 create table if not exists app.memory (
   key text primary key, doc jsonb not null, updated_at timestamptz not null default now());
 create table if not exists app.snapshots (
-  id bigint generated always as identity primary key, generated_at timestamptz not null, doc jsonb not null);
+  id bigint generated always as identity primary key, generated_at timestamptz not null, doc json not null);
+-- json, not jsonb: jsonb reorders keys, and the screens list things in the order they were written.
+do $$ begin
+  if (select data_type from information_schema.columns
+      where table_schema = 'app' and table_name = 'snapshots' and column_name = 'doc') = 'jsonb' then
+    alter table app.snapshots alter column doc type json using doc::json;
+  end if;
+end $$;
 alter table app.daily enable row level security;
 alter table app.activities enable row level security;
 alter table app.food_entries enable row level security;
@@ -65,7 +72,7 @@ def _upsert(cur, table: str, key: str, columns: tuple[str, ...], rows: list[tupl
 
 def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | None]) -> dict[str, int]:
     """Copy one refresh in a single transaction: all of it lands, or none."""
-    from psycopg.types.json import Jsonb
+    from psycopg.types.json import Json, Jsonb
 
     daily = [(k, Jsonb(v)) for k, v in (state.get("daily") or {}).items()]
     activities = [(str(k), v["date"], Jsonb(v)) for k, v in (state.get("activities") or {}).items()]
@@ -80,7 +87,7 @@ def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | 
         _upsert(cur, "notes", "name", ("body",), [(k, v) for k, v in notes.items() if v])
         _upsert(cur, "memory", "key", ("doc",), [(k, Jsonb(state[k])) for k in MEMORY if k in state])
         cur.execute("insert into app.snapshots (generated_at, doc) values (%s, %s)",
-                    (datetime.fromisoformat(data["generated_at"]), Jsonb(data)))
+                    (datetime.fromisoformat(data["generated_at"]), Json(data)))
         cur.execute("delete from app.snapshots where id not in (select id from app.snapshots order by id desc limit %s)",
                     (SNAPSHOTS_KEPT,))
     return {"days": len(daily), "activities": len(activities), "food entries": len(entries)}
@@ -98,7 +105,10 @@ def copy(url: str, data: dict, state: dict, food_log: dict, notes: dict[str, str
         import psycopg
 
         # prepare_threshold=None: Supabase's connection pooler doesn't keep prepared statements.
-        with psycopg.connect(url, connect_timeout=10, prepare_threshold=None,
+        host = psycopg.conninfo.conninfo_to_dict(url).get("host")
+        # Insist on encryption: psycopg would otherwise quietly fall back to a plain connection.
+        secure = {} if host in ("localhost", "127.0.0.1") else {"sslmode": "require"}
+        with psycopg.connect(url, connect_timeout=10, prepare_threshold=None, **secure,
                              options="-c statement_timeout=30000") as conn:
             counts = write(conn, data, state, food_log, notes)
     except Exception as exc:  # noqa: BLE001 - the dashboard must publish whatever happens here
