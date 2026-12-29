@@ -12,7 +12,9 @@ The copy never holds up or fails a refresh, and it leaves out the Garmin login.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 from datetime import datetime
 from typing import Any
 
@@ -48,6 +50,13 @@ do $$ begin
     alter table app.snapshots alter column doc type json using doc::json;
   end if;
 end $$;
+-- The app's own refresh (fitapp/app_refresh.py).
+create table if not exists app.jobs (
+  name text primary key, started_at timestamptz, running_until timestamptz, finished_at timestamptz, result text);
+create table if not exists app.trials (
+  id bigint generated always as identity primary key, generated_at timestamptz not null, differs text[] not null, doc json not null);
+alter table app.jobs enable row level security;
+alter table app.trials enable row level security;
 alter table app.daily enable row level security;
 alter table app.activities enable row level security;
 alter table app.food_entries enable row level security;
@@ -56,6 +65,63 @@ alter table app.notes enable row level security;
 alter table app.memory enable row level security;
 alter table app.snapshots enable row level security;
 """
+
+
+# Who may change things on Garmin and in the calendar. The app says so on each of its refreshes;
+# if it has been quiet this long, the dashboard's refresh takes the job back.
+WRITER_QUIET = "26 hours"
+
+
+def login_id(tokens: str | None) -> str | None:
+    """A fingerprint of a Garmin login, to notice the same one being used twice."""
+    return hashlib.sha256(tokens.strip().encode()).hexdigest()[:16] if tokens and tokens.strip() else None
+
+
+def connect(url: str, **options):
+    import psycopg
+
+    host = psycopg.conninfo.conninfo_to_dict(url).get("host")
+    # Insist on encryption: psycopg would otherwise quietly fall back to a plain connection.
+    secure = {} if host in ("localhost", "127.0.0.1") else {"sslmode": "require"}
+    # prepare_threshold=None: Supabase's connection pooler doesn't keep prepared statements.
+    return psycopg.connect(url, connect_timeout=10, prepare_threshold=None, options="-c statement_timeout=30000",
+                           **secure, **options)
+
+
+def app_is_writer(url: str, state: dict) -> bool:
+    """Whether the app does the writing now. If it stopped (switched back, or quiet for too long),
+    take over with its memory, so nothing is done twice. If the database can't be reached, go by
+    the last known answer."""
+    was = bool(state.get("app_is_writer"))
+    try:
+        with connect(url) as conn:
+            if conn.execute("select to_regclass('app.memory')").fetchone()[0] is None:
+                return False
+            row = conn.execute(f"select doc->>'who' = 'app', updated_at > now() - interval '{WRITER_QUIET}' "
+                               "from app.memory where key = 'writer'").fetchone()
+            named, recent = row or (False, False)
+            if not (named and recent) and (named or was):
+                log.warning("App database: the app no longer does the writing; this refresh does it again")
+                state.update(memory(conn))
+    except Exception as exc:  # noqa: BLE001
+        log.error("App database: couldn't check who writes (%s)", type(exc).__name__)
+        return was
+    state["app_is_writer"] = bool(named and recent)
+    if state["app_is_writer"]:
+        log.info("The app does the writing; this refresh only reads")
+    return state["app_is_writer"]
+
+
+def memory(conn) -> dict[str, Any]:
+    return dict(conn.execute("select key, doc from app.memory where key = any(%s)", (list(MEMORY),)).fetchall())
+
+
+def set_writer(conn, who: str) -> None:
+    from psycopg.types.json import Jsonb
+
+    # updated_at has to move every time: it is how the dashboard notices the app has gone quiet.
+    conn.execute("insert into app.memory (key, doc) values ('writer', %s) "
+                 "on conflict (key) do update set doc = excluded.doc, updated_at = now()", (Jsonb({"who": who}),))
 
 
 def _upsert(cur, table: str, key: str, columns: tuple[str, ...], rows: list[tuple]) -> None:
@@ -70,7 +136,8 @@ def _upsert(cur, table: str, key: str, columns: tuple[str, ...], rows: list[tupl
         f"({', '.join(f'excluded.{c}' for c in columns)})", rows)
 
 
-def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | None]) -> dict[str, int]:
+def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | None],
+          who: str = "dashboard") -> dict[str, int]:
     """Copy one refresh in a single transaction: all of it lands, or none."""
     from psycopg.types.json import Json, Jsonb
 
@@ -86,6 +153,9 @@ def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | 
         _upsert(cur, "food_options", "id", ("doc",), options)
         _upsert(cur, "notes", "name", ("body",), [(k, v) for k, v in notes.items() if v])
         _upsert(cur, "memory", "key", ("doc",), [(k, Jsonb(state[k])) for k in MEMORY if k in state])
+        set_writer(conn, who)
+        if who == "dashboard":
+            _upsert(cur, "memory", "key", ("doc",), [("dashboard_login", Jsonb(login_id(os.getenv("GARMIN_TOKENS"))))])
         cur.execute("insert into app.snapshots (generated_at, doc) values (%s, %s)",
                     (datetime.fromisoformat(data["generated_at"]), Json(data)))
         cur.execute("delete from app.snapshots where id not in (select id from app.snapshots order by id desc limit %s)",
@@ -102,14 +172,7 @@ def latest(conn) -> dict[str, Any] | None:
 def copy(url: str, data: dict, state: dict, food_log: dict, notes: dict[str, str | None]) -> str:
     """Connect and write; returns "ok" or the kind of error (the log is public, so never the message)."""
     try:
-        import psycopg
-
-        # prepare_threshold=None: Supabase's connection pooler doesn't keep prepared statements.
-        host = psycopg.conninfo.conninfo_to_dict(url).get("host")
-        # Insist on encryption: psycopg would otherwise quietly fall back to a plain connection.
-        secure = {} if host in ("localhost", "127.0.0.1") else {"sslmode": "require"}
-        with psycopg.connect(url, connect_timeout=10, prepare_threshold=None, **secure,
-                             options="-c statement_timeout=30000") as conn:
+        with connect(url) as conn:
             counts = write(conn, data, state, food_log, notes)
     except Exception as exc:  # noqa: BLE001 - the dashboard must publish whatever happens here
         log.error("App database: copy failed (%s)", type(exc).__name__)

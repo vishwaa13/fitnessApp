@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -233,8 +234,49 @@ def _write_outputs(data: dict, out_dir: Path, passphrase: str | None, plain_path
         plain_path.write_text(json.dumps(data, indent=1))
 
 
+@dataclass
+class Refreshed:
+    """One refresh: what the screens show, and what it read along the way."""
+    data: dict
+    garmin: Any
+    food_log: dict
+    gym_text: str | None
+
+
 def run(cfg: dict, out_dir: Path, cache_path: Path, *, dry_run: bool = False,
         plain_path: Path | None = None, now: datetime | None = None) -> dict:
+    """The dashboard's refresh: state from the encrypted cache, output to the GitHub Pages site."""
+    passphrase = os.getenv("DASHBOARD_PASSPHRASE")
+    if not passphrase and not plain_path:
+        raise SystemExit("DASHBOARD_PASSPHRASE is not set. Refusing to publish unencrypted health data.")
+    state = cache_mod.load(cache_path, passphrase) if passphrase else {}
+    app_db = "" if dry_run else os.getenv("APP_DATABASE_URL", "").strip()
+    # Once the app does the writing, this refresh only reads, until the app goes quiet for a day.
+    standing_down = bool(app_db) and mirror.app_is_writer(app_db, state)
+    done = refresh(cfg, state, now=now, dry_run=dry_run or standing_down)
+    data, garmin = done.data, done.garmin
+
+    _write_outputs(data, out_dir, passphrase, plain_path)
+    # A login for the Garmin MCP server in Claude Code sessions (optional).
+    session_key = os.getenv("GARMIN_SESSION_KEY", "").strip()
+    if session_key and garmin is not None and garmin.api is not None:
+        try:
+            garmin_session.publish(garmin, out_dir, session_key)
+        except Exception as exc:  # noqa: BLE001 - never let this stop the dashboard
+            log.error("Garmin session not published: %s", type(exc).__name__)
+    if passphrase:
+        cache_mod.save(cache_path, state, passphrase)
+    # Last, once the dashboard and its state are safely written: the app's database (optional).
+    if app_db and not standing_down:
+        mirror.copy(app_db, data, state, done.food_log, {"gym logs": done.gym_text})
+    log.info("Done: %s, %d Garmin calls", ", ".join(f"{k}={v}" for k, v in data["sources"].items()),
+             garmin.total_calls if garmin else 0)
+    return data
+
+def refresh(cfg: dict, state: dict, *, now: datetime | None = None, dry_run: bool = False) -> Refreshed:
+    """Fetch, analyse and act. ``state`` is what it remembers between runs and is updated in
+    place; where that lives, and where the result goes, is up to the caller. With ``dry_run``
+    it only reads: nothing changes on Garmin or in the calendar."""
     from .sources.garmin import GarminSource
     from .sources.gcal import CalendarSource
     from .sources.keep import KeepSource
@@ -242,10 +284,6 @@ def run(cfg: dict, out_dir: Path, cache_path: Path, *, dry_run: bool = False,
     tz = ZoneInfo(cfg["timezone"])
     now = now or datetime.now(tz)
     today = now.date()
-    passphrase = os.getenv("DASHBOARD_PASSPHRASE")
-    if not passphrase and not plain_path:
-        raise SystemExit("DASHBOARD_PASSPHRASE is not set. Refusing to publish unencrypted health data.")
-    state = cache_mod.load(cache_path, passphrase) if passphrase else {}
     sources: dict[str, str] = {}
 
     # --- Garmin -----------------------------------------------------------
@@ -413,25 +451,9 @@ def run(cfg: dict, out_dir: Path, cache_path: Path, *, dry_run: bool = False,
                     t["garmin_status"] = f"failed: {type(exc).__name__}"
         if ov["write_activity_descriptions"] and gym_text:
             data["overload"]["descriptions_written"] = _write_descriptions(garmin, activities, gym_text, cfg, today, state)
-        garmin.save_tokens()
-
-    _write_outputs(data, out_dir, passphrase, plain_path)
-    # A login for the Garmin MCP server in Claude Code sessions (optional).
-    session_key = os.getenv("GARMIN_SESSION_KEY", "").strip()
-    if session_key and garmin is not None and garmin.api is not None:
-        try:
-            garmin_session.publish(garmin, out_dir, session_key)
-        except Exception as exc:  # noqa: BLE001 - never let this stop the dashboard
-            log.error("Garmin session not published: %s", type(exc).__name__)
-    if passphrase:
-        cache_mod.save(cache_path, state, passphrase)
-    # Last, once the dashboard and its state are safely written: the app's database (optional).
-    app_db = os.getenv("APP_DATABASE_URL", "").strip()
-    if app_db and not dry_run:
-        mirror.copy(app_db, data, state, food_log, {"gym logs": gym_text})
-    log.info("Done: %s, %d Garmin calls", ", ".join(f"{k}={v}" for k, v in sources.items()),
-             garmin.total_calls if garmin else 0)
-    return data
+    if garmin is not None:
+        garmin.save_tokens()      # also when only reading: Garmin may have renewed the login on the way
+    return Refreshed(data=data, garmin=garmin, food_log=food_log, gym_text=gym_text)
 
 
 def _next_gym_day(events: list[dict] | None, cfg: dict, today: date) -> date | None:

@@ -65,7 +65,7 @@
       let r = await get(false);
       if (r && r.status === 401) r = await get(true);
       if (!r || r.status === 401) { save(null); return { problem: "You've been signed out. Sign in again.", signIn: true }; }
-      if (r.ok) return { data: await r.json() };
+      if (r.ok) return { data: await r.json(), canRefresh: r.headers.get("X-Can-Refresh") === "1" };
       const why = await r.json().catch(() => ({}));
       if (r.status === 403) { save(null); return { problem: why.error || "This Google account can't open the app.", signIn: true }; }
       return { problem: why.error || `The app's server answered ${r.status}. Try again in a minute.`, signIn: false };
@@ -80,5 +80,15 @@
     if (t) await fetch(`${cfg.supabaseUrl}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: cfg.supabaseKey, Authorization: `Bearer ${t}` } }).catch(() => {});
     location.reload();
   }
-  root.AppSession = { load, signIn, signOut };
+  // Fetch everything again now; resolves to "" or what went wrong. Takes up to a minute.
+  async function refresh() {
+    try {
+      const t = await access(false);
+      const r = t && await fetch("api/refresh", { method: "POST", headers: { Authorization: `Bearer ${t}` } });
+      if (!r) return "You've been signed out. Reload the page.";
+      const j = await r.json().catch(() => ({}));
+      return r.ok ? (j.status === "skipped" ? "A refresh is already running. Try again in a minute." : "") : j.error || "The refresh failed.";
+    } catch (e) { return "Couldn't reach the app. Check your connection."; }
+  }
+  root.AppSession = { load, signIn, signOut, refresh };
 })(window);
