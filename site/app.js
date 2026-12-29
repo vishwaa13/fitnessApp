@@ -5,7 +5,7 @@
   const C = window.Charts;
   const app = document.getElementById("app");
   const PASS_KEY = "morningcheck.pass";
-  const TABS = [["today", "Today"], ["food", "Food"], ["month", "Month"], ["events", "Events"], ["strength", "Strength"], ["load", "Load & injury"]];
+  const TABS = [["today", "Today"], ["food", "Food"], ["month", "Month"], ["events", "Events"], ["load", "Load & injury"]];
   let DATA = null;
   let CAN_REFRESH = false;  // only in the app, which can refresh itself
   let PASS = null;          // kept in memory to seal the food log with the same passphrase
@@ -205,7 +205,7 @@
     const tab = currentTab();
     document.querySelectorAll(".tab").forEach((b, i) => b.setAttribute("aria-selected", String(TABS[i][0] === tab)));
     panel.replaceChildren();
-    ({ today: renderToday, food: renderFood, month: renderMonth, events: renderEvents, strength: renderStrength, load: renderLoad })[tab](panel);
+    ({ today: renderToday, food: renderFood, month: renderMonth, events: renderEvents, load: renderLoad })[tab](panel);
   }
   const go = id => h("a", { href: "#" + id }, "Open");
 
@@ -339,7 +339,18 @@
     const back = inj.coming_back || [];
     if (!back.length) return null;
     return h("p", { class: "note" }, h("strong", null, "Rested 2+ weeks: "),
-      back.map(b => `${b.part} (${b.days} days)`).join(", ") + ". Start 10–15% lighter when you go back; the Strength targets already do.");
+      back.map(b => `${b.part} (${b.days} days)`).join(", ") + ". Start 10–15% lighter when you go back; the targets on your watch already do.");
+  }
+  // Only when something needs you: lines that were skipped, or a workout that didn't reach the watch.
+  function gymLogNotes(ov) {
+    const skipped = (ov.unparsed || []).flatMap(u => u.lines.map(line => [u.date, line]));
+    const failed = (ov.templates || []).filter(t => String(t.garmin_status).startsWith("failed")).map(t => t.name);
+    if (!skipped.length && !failed.length) return null;
+    return h("div", { class: "food-bit" },
+      failed.length ? h("p", { class: "note" }, h("strong", null, "Not on your watch: "), failed.join(", ") + ". The next refresh tries again.") : null,
+      skipped.length ? h("details", { class: "ate" }, h("summary", null, `${skipped.length} line${skipped.length === 1 ? "" : "s"} in your gym log couldn't be read`),
+        h("div", { class: "rows" }, skipped.map(([date, line]) => h("div", { class: "row" }, h("span", null, line), h("span", { class: "small muted" }, C.fmtDay(date))))),
+        h("p", { class: "small muted" }, "If it was a lift, write it like \"Squat 3x5 100kg\" in Keep.")) : null);
   }
   // What you did the last time you did each lift, so today's session can beat it.
   function lastTimeCard(ov) {
@@ -347,7 +358,7 @@
     const card = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Last time"),
       all.length ? h("span", { class: "small muted" }, "Beat it today") : null));
     if (!all.length) {
-      card.append(h("p", { class: "note" }, ov.sessions_logged ? "No sets in the gym log yet." : "No gym log found yet. Check the Keep note title in config.yml."));
+      card.append(h("p", { class: "note" }, ov.sessions_logged ? "No sets in the gym log yet." : "No gym log found yet. Check the Keep note title in config.yml."), gymLogNotes(ov) || "");
       return card;
     }
     const today = C.parseDay(DATA.today_date);
@@ -381,7 +392,7 @@
       });
       card.append(h("div", { class: "lift-find" }, input, showAll), status, results);
     }
-    card.append(h("p", { class: "small muted" }, "From your gym log in Keep · ", go("strength")));
+    card.append(gymLogNotes(ov) || "", h("p", { class: "small muted" }, "From your gym log in Keep"));
     return card;
   }
   // lift-search.js ranks; if it didn't load, a plain "name contains it" search still works.
@@ -1237,65 +1248,6 @@
     return h("div", { class: "tile" }, h("span", { class: "tile-label" }, label), h("span", { class: "tile-value" }, String(value)), detail ? h("span", { class: "tile-detail" }, detail) : null);
   }
 
-  // ---------- Strength ----------
-  function targetText(n) {
-    const w = n.weight ? `${n.weight % 1 ? n.weight : n.weight.toFixed(0)} kg` : "BW";
-    const reps = n.reps.every(r => r === n.reps[0]) ? `${n.reps.length}×${n.reps[0]}` : n.reps.join("/");
-    return `${w} · ${reps}`;
-  }
-  function lastText(sets) {
-    return sets.map(s => (s.w ? `${s.w}×${s.r}` : `BW×${s.r}`)).join(", ");
-  }
-  function garminLine(t) {
-    const st = t.garmin_status || "not uploaded";
-    if (st === "uploaded") return t.scheduled_for ? `On your watch, scheduled ${day(t.scheduled_for)}` : "On your watch (Garmin workouts)";
-    return "Garmin: " + st;
-  }
-  const ACTION = { add_weight: ["green", "Add weight"], add_reps: ["plain accent", "Add reps"], hold: ["amber", "Hold"], deload: ["red", "Deload"], add_load: ["green", "Add load"], pain: ["red", "Back off: pain"], return: ["amber", "Back after a break"] };
-  function renderStrength(panel) {
-    const ov = DATA.overload;
-    if (!ov.templates || !ov.templates.length) {
-      panel.append(h("section", { class: "card" }, h("h2", null, "No gym sessions yet"),
-        h("p", { class: "note" }, "The builder reads your Google Keep note titled \"gym logs\". Start each session with a date line (\"29/09 Lower A\") and one line per lift (\"Squat 3x5 100kg\", \"Bench 80: 8,8,7\")."),
-        ov.unparsed && ov.unparsed.length ? unparsedCard(ov) : null));
-      return;
-    }
-    const cards = ov.templates.map(t => h("section", { class: "card" },
-      h("div", { class: "card-head" },
-        h("div", null, h("h2", null, t.name), h("span", { class: "small muted" }, `Last done ${day(t.last_date)} · ${t.times_done} time${t.times_done > 1 ? "s" : ""}`)),
-        t.up_next ? chip("plain accent", "Up next") : null),
-      h("div", { class: "lifts" }, t.exercises.map(e => {
-        const [cls, label] = ACTION[e.next.action] || ["plain", e.next.action];
-        return h("div", { class: "lift" },
-          h("div", null, h("div", { class: "lift-name" }, e.name), h("div", { class: "small muted" }, `Range ${e.rep_range[0]}–${e.rep_range[1]}`)),
-          h("div", { class: "lift-last small" }, h("div", { class: "muted" }, "Last " + C.fmtDay(e.last.date)), h("div", { class: "num" }, lastText(e.last.sets))),
-          h("div", null, h("div", { class: "lift-target num" }, targetText(e.next)), chip(cls, label), h("div", { class: "lift-note" }, e.next.note)));
-      })),
-      h("p", { class: "small muted" }, garminLine(t))));
-    const multiples = h("div", { class: "multiples" }, (ov.lifts || []).filter(l => l.history.length >= 2).map(l => {
-      const useE1 = l.history.some(x => x.best_e1rm);
-      const vals = l.history.map(x => (useE1 ? x.best_e1rm : x.total_reps));
-      const cell = h("div", { class: "spark-cell" });
-      C.spark(cell, vals, { width: 170, height: 34 });
-      const last = vals[vals.length - 1], first = vals[0];
-      return h("div", { class: "mult" }, h("span", { class: "mult-name" }, l.name),
-        h("span", { class: "mult-val num" }, useE1 ? `${fmt(last)} kg` : `${last} reps`),
-        h("span", { class: "small muted" }, (useE1 ? "Est. 1RM " : "Total reps ") + `${signed(last - first, useE1 ? 1 : 0)} over ${l.history.length} sessions`), cell);
-    }));
-    panel.append(h("div", { class: "stack" },
-      h("p", { class: "note" }, "Double progression: keep the weight until every set reaches the top of the rep range, then add weight and drop to the bottom. Targets are uploaded to Garmin as strength workouts, so your watch shows the weight and reps for each set."),
-      h("div", { class: "grid2" }, cards),
-      ov.stalled && ov.stalled.length ? h("section", { class: "card" }, h("h3", null, "Not moving lately"),
-        h("p", { class: "note" }, ov.stalled.join(", ") + ": the last session didn't beat any of the three before it. Check sleep and load around those days, or change the rep range in config.yml.")) : null,
-      h("section", { class: "card" }, h("h2", null, "Progress by lift"), multiples),
-      ov.unparsed && ov.unparsed.length ? unparsedCard(ov) : null));
-  }
-  function unparsedCard(ov) {
-    return h("section", { class: "card" }, h("h3", null, "Lines the parser couldn't read"),
-      h("p", { class: "note" }, "These were skipped. Rewrite them like \"Squat 3x5 100kg\" if they were lifts."),
-      h("div", { class: "rows" }, ov.unparsed.map(u => h("div", { class: "row" }, h("span", null, u.lines.join(" · ")), h("span", { class: "small muted" }, C.fmtDay(u.date))))));
-  }
-
   // ---------- Load & injury ----------
   function renderLoad(panel) {
     const inj = DATA.injury, c = inj.current, th = inj.thresholds;
@@ -1347,7 +1299,7 @@
         h("p", { class: "row-sub" }, "\u201c" + p.text + "\u201d" + (p.returning
           ? ` It came on your first ${p.body_part} session in ${p.returning.gap} days (last ${C.fmtDay(p.returning.last)}).` : "")
           + (p.active && p.affects.length
-          ? ` Lifts that load the ${p.body_part} are backed off 10% until ${day(p.until)}; see Strength.` : ""))))),
+          ? ` Lifts that load the ${p.body_part} are backed off 10% until ${day(p.until)}, also in the workouts on your watch.` : ""))))),
       h("p", { class: "small muted" }, "A pain line in the gym log raises the risk for two weeks. If it doesn't settle, get it looked at."));
   }
   // A heat cell: one sequential hue, light (few) to dark (many); the number is always printed.
