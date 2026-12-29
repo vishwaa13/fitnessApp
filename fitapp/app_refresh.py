@@ -3,7 +3,8 @@
 APP_REFRESH says how far it goes:
   off    (default) nothing runs.
   watch  reads everything and compares its result with the dashboard's newest one. It changes
-         nothing on Garmin or in the calendar, and the app keeps showing the dashboard's data.
+         nothing on Garmin or in the calendar. The app keeps showing the dashboard's data,
+         except after "Refresh now": then it shows that result until something newer comes.
   on     the app does the whole job, and the dashboard's refresh steps back to reading
          (mirror.app_is_writer) unless the app goes quiet.
 
@@ -146,11 +147,17 @@ def run(cfg: dict, url: str, how: str, *, asked: bool = False, now: datetime | N
             else:
                 if conn.execute("select 1 from app.memory where key = 'writer' and doc->>'who' = 'app'").fetchone():
                     mirror.set_writer(conn, "dashboard")      # switched back from on: hand the writing back now
-                newest = mirror.latest(conn)
+                newest = mirror.latest(conn, by_dashboard=True)
                 differs = compare(done.data, newest) if newest else []
                 conn.execute("insert into app.trials (generated_at, differs, doc) values (%s, %s, %s)",
                              (datetime.fromisoformat(done.data["generated_at"]), differs, Json(done.data)))
                 conn.execute("delete from app.trials where id not in (select id from app.trials order by id desc limit %s)", (TRIALS_KEPT,))
+                if asked:
+                    if done.data["sources"].get("garmin") != "ok":
+                        result = "error: Garmin"
+                        log.error("App refresh (watch): Garmin didn't answer; what the app shows stays")
+                        return {"status": "error", "why": "Garmin didn't answer just now. Your last data is still here."}
+                    mirror.show(conn, {**done.data, "refreshed_by": "app"})
             result = "ok" if not differs else "differs: " + ", ".join(differs)
             log.info("App refresh (%s): %s; %s; %d Garmin calls", how, result,
                      ", ".join(f"{k}={v}" for k, v in done.data["sources"].items()), done.garmin.total_calls if done.garmin else 0)

@@ -139,7 +139,7 @@ def _upsert(cur, table: str, key: str, columns: tuple[str, ...], rows: list[tupl
 def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | None],
           who: str = "dashboard") -> dict[str, int]:
     """Copy one refresh in a single transaction: all of it lands, or none."""
-    from psycopg.types.json import Json, Jsonb
+    from psycopg.types.json import Jsonb
 
     daily = [(k, Jsonb(v)) for k, v in (state.get("daily") or {}).items()]
     activities = [(str(k), v["date"], Jsonb(v)) for k, v in (state.get("activities") or {}).items()]
@@ -156,16 +156,24 @@ def write(conn, data: dict, state: dict, food_log: dict, notes: dict[str, str | 
         set_writer(conn, who)
         if who == "dashboard":
             _upsert(cur, "memory", "key", ("doc",), [("dashboard_login", Jsonb(login_id(os.getenv("GARMIN_TOKENS"))))])
-        cur.execute("insert into app.snapshots (generated_at, doc) values (%s, %s)",
-                    (datetime.fromisoformat(data["generated_at"]), Json(data)))
-        cur.execute("delete from app.snapshots where id not in (select id from app.snapshots order by id desc limit %s)",
-                    (SNAPSHOTS_KEPT,))
+        show(cur, data)
     return {"days": len(daily), "activities": len(activities), "food entries": len(entries)}
 
 
-def latest(conn) -> dict[str, Any] | None:
-    """The newest published data, exactly as the dashboard got it."""
-    row = conn.execute("select doc from app.snapshots order by id desc limit 1").fetchone()
+def show(cur, data: dict) -> None:
+    """Make this what the app shows (api/data.js reads the newest)."""
+    from psycopg.types.json import Json
+
+    cur.execute("insert into app.snapshots (generated_at, doc) values (%s, %s)",
+                (datetime.fromisoformat(data["generated_at"]), Json(data)))
+    cur.execute("delete from app.snapshots where id not in (select id from app.snapshots order by id desc limit %s)",
+                (SNAPSHOTS_KEPT,))
+
+
+def latest(conn, by_dashboard: bool = False) -> dict[str, Any] | None:
+    """The newest published data, exactly as it was published."""
+    only = "where doc->>'refreshed_by' is distinct from 'app'" if by_dashboard else ""
+    row = conn.execute(f"select doc from app.snapshots {only} order by id desc limit 1").fetchone()
     return row[0] if row else None
 
 

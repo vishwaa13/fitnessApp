@@ -49,8 +49,8 @@ module.exports = async function handler(req, res) {
     if (!ok) return send(403, { error: "This Google account can't open the app." });
     const { rows } = await db().query("select doc from app.snapshots order by id desc limit 1");
     if (!rows.length) return send(503, { error: "No data yet: the next refresh fills it in." });
-    // Refresh now only makes sense once the app's own refresh feeds what you see (api/refresh.py).
-    if ((process.env.APP_REFRESH || "").trim().toLowerCase() === "on") res.setHeader("X-Can-Refresh", "1");
+    // The Refresh button needs the app's own refresh to be running (api/refresh.py).
+    if (["watch", "on"].includes((process.env.APP_REFRESH || "").trim().toLowerCase())) res.setHeader("X-Can-Refresh", "1");
     return send(200, rows[0].doc);
   } catch (e) {
     console.error("api/data failed:", e.code || e.name);      // never the message: it can hold the address

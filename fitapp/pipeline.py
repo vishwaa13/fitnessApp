@@ -452,6 +452,13 @@ def refresh(cfg: dict, state: dict, *, now: datetime | None = None, dry_run: boo
                     t["garmin_status"] = f"failed: {type(exc).__name__}"
         if ov["write_activity_descriptions"] and gym_text:
             data["overload"]["descriptions_written"] = _write_descriptions(garmin, activities, gym_text, cfg, today, state)
+    elif ov["upload_to_garmin"]:
+        # Only reading: say what is on the watch already.
+        for t in data["overload"]["templates"]:
+            prev = gstate.get(t["id"]) or {}
+            if prev.get("workout_id") and prev.get("hash") == overload.workout_hash(
+                    overload.build_garmin_workout(t, int(ov["rest_seconds"]))):
+                t.update(garmin_status="uploaded", garmin_workout_id=prev["workout_id"], scheduled_for=prev.get("scheduled"))
     if garmin is not None:
         garmin.save_tokens()      # also when only reading: Garmin may have renewed the login on the way
     return Refreshed(data=data, garmin=garmin, food_log=food_log, gym_text=gym_text)

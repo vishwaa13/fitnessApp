@@ -7,7 +7,7 @@
   const PASS_KEY = "morningcheck.pass";
   const TABS = [["today", "Today"], ["food", "Food"], ["month", "Month"], ["events", "Events"], ["recovery", "Recovery"], ["tournaments", "Tournaments"], ["strength", "Strength"], ["load", "Load & injury"]];
   let DATA = null;
-  let CAN_REFRESH = false;  // only in the app, once it does its own refreshing
+  let CAN_REFRESH = false;  // only in the app, which can refresh itself
   let PASS = null;          // kept in memory to seal the food log with the same passphrase
   let recRange = 90;
   let recMetric = "hrv";
@@ -94,12 +94,13 @@
   }
   function refreshButton() {
     const say = h("span", { role: "status" });
-    const btn = h("button", { class: "linkbtn", onclick: async () => {
-      btn.disabled = true; btn.textContent = "Refreshing…"; say.textContent = "";
+    const label = h("span", null, "Refresh");
+    const btn = h("button", { class: "refresh", onclick: async () => {
+      btn.disabled = true; label.textContent = "Refreshing…"; say.textContent = "Takes about 20 seconds.";
       const problem = await window.AppSession.refresh();
       if (!problem) return location.reload();
-      btn.disabled = false; btn.textContent = "Refresh now"; say.textContent = problem;
-    } }, "Refresh now");
+      btn.disabled = false; label.textContent = "Refresh"; say.textContent = problem;
+    } }, h("span", { class: "spin", "aria-hidden": "true" }, "↻"), label);
     return [btn, say];
   }
   async function openApp() {

@@ -51,6 +51,12 @@ test("no token, or a bad one, means sign in", async () => {
   assert.strictEqual((await call("nobody")).statusCode, 401);
 });
 test("without an owner set, nobody gets in", async () => assert.strictEqual((await call("owner", { env: { APP_OWNER_EMAIL: "" } })).statusCode, 503));
+test("the Refresh button comes only with the app's own refresh, and only for the owner", async () => {
+  for (const [mode, shown] of [["watch", "1"], ["on", "1"], ["off", undefined], ["", undefined]]) {
+    assert.strictEqual((await call("owner", { env: { APP_REFRESH: mode } })).headers["X-Can-Refresh"], shown, mode);
+  }
+  assert.strictEqual((await call("stranger", { env: { APP_REFRESH: "watch" } })).headers["X-Can-Refresh"], undefined);
+});
 test("reading only", async () => assert.strictEqual((await call("owner", { method: "POST" })).statusCode, 405));
 test("Supabase being down is an error, not a way in", async () =>
   assert.strictEqual((await call("owner", { auth: async () => ({ ok: false, status: 500 }) })).statusCode, 502));
