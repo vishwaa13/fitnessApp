@@ -1,5 +1,5 @@
-/* Small SVG chart kit: line (with band, rugs, crosshair), columns, diverging
-   bars with intervals, sparklines. Colors come from CSS custom properties so
+/* Small SVG chart kit: line (with band, rugs, crosshair), columns and
+   sparklines. Colors come from CSS custom properties so
    both themes work; all labels are set with textContent. */
 (function () {
   const NS = "http://www.w3.org/2000/svg";
@@ -216,88 +216,6 @@
     });
   }
 
-  /* One bar per night from falling asleep to waking. Values are minutes after
-     18:00, so the evening sits at the top and time runs down the chart. */
-  function ranges(el, o) {
-    const data = o.data;
-    el.replaceChildren();
-    if (!data.length) { el.textContent = "No sleep times yet."; return; }
-    const W = Math.max(280, el.clientWidth || 600), H = o.height || 220;
-    const left = 46, right = 14, top = 10, bottom = 24;
-    const plotW = W - left - right, plotH = H - top - bottom;
-    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, role: "img", "aria-label": o.label || "chart" }, el);
-    const lo = Math.floor((Math.min(...data.map(r => r.bed_m)) - 20) / 120) * 120;
-    const hi = Math.ceil((Math.max(...data.map(r => r.wake_m)) + 20) / 120) * 120;
-    const y = m => top + ((m - lo) / (hi - lo)) * plotH;
-    const clock = m => { const t = (m + 18 * 60) % 1440; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
-    for (let m = lo; m <= hi; m += 120) {
-      s("line", { x1: left, x2: W - right, y1: y(m), y2: y(m), class: "grid" }, svg);
-      text(svg, left - 6, y(m) + 4, clock(m), "ax", "end");
-    }
-    const n = data.length, band = plotW / n, bw = Math.max(2, Math.min(14, band - 2));
-    xTicks(n, plotW).forEach(i => text(svg, left + band * (i + 0.5), H - 6, fmtDay(data[i].date), "ax", "middle"));
-    if (o.refLine != null) {
-      s("line", { x1: left, x2: W - right, y1: y(o.refLine.y), y2: y(o.refLine.y), class: "ref" }, svg);
-      text(svg, W - right - 2, y(o.refLine.y) - 4, o.refLine.label, "ax ref-label", "end");
-    }
-    data.forEach((r, i) => {
-      const x0 = left + band * i + (band - bw) / 2, y0 = y(r.bed_m), y1 = y(r.wake_m);
-      const bar = s("rect", { x: x0, y: y0, width: bw, height: Math.max(2, y1 - y0), rx: Math.min(4, bw / 2), class: "rng" + (r.late ? " late" : "") }, svg);
-      const hit = s("rect", { x: left + band * i, y: top, width: band, height: plotH, fill: "transparent" }, svg);
-      hit.addEventListener("pointermove", e => { bar.classList.add("hover"); showTip(e, o.tip(r)); });
-      hit.addEventListener("pointerleave", () => { bar.classList.remove("hover"); hideTip(); });
-    });
-  }
-
-  /* Horizontal diverging bars with an interval whisker per row. */
-  function diverging(el, o) {
-    const rows = o.rows;
-    el.replaceChildren();
-    if (!rows.length) { el.textContent = "Not enough tagged nights yet."; return; }
-    const W = Math.max(280, el.clientWidth || 600);
-    const rowH = 34, top = 8, bottom = 24;
-    const labelW = Math.min(130, W * 0.34);
-    const left = labelW + 8, right = 46;
-    const H = top + rows.length * rowH + bottom;
-    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, role: "img", "aria-label": o.label || "chart" }, el);
-    const ext = Math.max(1, ...rows.flatMap(r => [Math.abs(r.value || 0), Math.abs(r.lo || 0), Math.abs(r.hi || 0)]));
-    const ticks = niceTicks(-ext, ext, 4);
-    const lo = ticks[0], hi = ticks[ticks.length - 1];
-    const plotW = W - left - right;
-    const x = v => left + ((v - lo) / (hi - lo)) * plotW;
-    ticks.forEach(t => {
-      s("line", { x1: x(t), x2: x(t), y1: top, y2: H - bottom, class: t === 0 ? "base" : "grid" }, svg);
-      text(svg, x(t), H - 6, (t > 0 ? "+" : "") + t, "ax", "middle");
-    });
-    rows.forEach((r, i) => {
-      const cy = top + i * rowH + rowH / 2;
-      text(svg, labelW, cy + 4, r.label, "lbl", "end");
-      if (r.value == null) {
-        text(svg, x(0) + 6, cy + 4, "not enough data", "ax");
-        return;
-      }
-      const bh = 14;
-      const x0 = Math.min(x(0), x(r.value)), w = Math.abs(x(r.value) - x(0));
-      const neg = r.value < 0;
-      const rad = Math.min(4, w);
-      const yy = cy - bh / 2;
-      const d = neg
-        ? `M${x(0)},${yy}H${x0 + rad}Q${x0},${yy} ${x0},${yy + rad}V${yy + bh - rad}Q${x0},${yy + bh} ${x0 + rad},${yy + bh}H${x(0)}Z`
-        : `M${x(0)},${yy}H${x0 + w - rad}Q${x0 + w},${yy} ${x0 + w},${yy + rad}V${yy + bh - rad}Q${x0 + w},${yy + bh} ${x0 + w - rad},${yy + bh}H${x(0)}Z`;
-      const bar = s("path", { d, class: "dv " + (neg !== !!o.higherIsWorse ? "dv-bad" : "dv-good") + (r.muted ? " dv-muted" : "") }, svg);
-      if (r.lo != null && r.hi != null) {
-        s("line", { x1: x(r.lo), x2: x(r.hi), y1: cy, y2: cy, class: "whisker" }, svg);
-        s("line", { x1: x(r.lo), x2: x(r.lo), y1: cy - 4, y2: cy + 4, class: "whisker" }, svg);
-        s("line", { x1: x(r.hi), x2: x(r.hi), y1: cy - 4, y2: cy + 4, class: "whisker" }, svg);
-      }
-      const vx = neg ? Math.min(x(r.value), r.lo != null ? x(r.lo) : x(r.value)) - 4 : Math.max(x(r.value), r.hi != null ? x(r.hi) : x(r.value)) + 4;
-      text(svg, vx, cy + 4, (r.value > 0 ? "+" : "") + r.value + (o.unit ? " " + o.unit : ""), "val", neg ? "end" : "start");
-      const hitbox = s("rect", { x: 0, y: cy - rowH / 2, width: W, height: rowH, fill: "transparent" }, svg);
-      hitbox.addEventListener("pointermove", e => { bar.classList.add("hover"); showTip(e, r.tip); });
-      hitbox.addEventListener("pointerleave", () => { bar.classList.remove("hover"); hideTip(); });
-    });
-  }
-
   /* Tiny trend line with an emphasised endpoint. */
   function spark(el, values, o) {
     o = o || {};
@@ -317,5 +235,5 @@
     s("circle", { cx: x(last[0]), cy: y(last[1]), r: 3.5, class: "dot spark-dot" }, svg);
   }
 
-  window.Charts = { line, columns, ranges, diverging, spark, showTip, hideTip, fmtDay, fmtDayLong, parseDay };
+  window.Charts = { line, columns, spark, showTip, hideTip, fmtDay, fmtDayLong, parseDay };
 })();

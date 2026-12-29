@@ -65,10 +65,10 @@ an hour from 5 to 22 Copenhagen time, within 15 minutes of the set time.
 
 ## Checklist: what must work the same
 
-- [ ] Today: verdict, signals, today's plan, two-week strip, Last time and lift search
+- [ ] Today: verdict, signals, today so far, two-week strip, Last time and lift search
 - [ ] Food: six sections, options, shared lunch and dinner options, targets, week, offline logging, undo
 - [ ] Month: calendar, day details, alcohol, mornings by weekday, week in review
-- [ ] Events and flights; Recovery; Tournaments; Strength; Load & injury
+- [ ] Events, flights and past tournaments; Strength; Load & injury
 - [ ] Calendar swaps on red days (once a day, never an event day)
 - [ ] Garmin workout uploads, scheduling and activity descriptions
 - [ ] Garmin login handed to the MCP server for the morning recommendation
