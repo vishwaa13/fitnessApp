@@ -1,0 +1,7 @@
+{
+  "name": "fitness-app",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": { "build": "node app/build.mjs" },
+  "dependencies": { "pg": "8.23.1" }
+}

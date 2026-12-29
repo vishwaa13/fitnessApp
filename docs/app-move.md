@@ -26,6 +26,19 @@ is the existing GitHub refresh.
 
 New features (Strava, logging in the app, notifications) come after step 4.
 
+## Step 2: how the app is put together
+
+- `app/build.mjs` builds the app from the dashboard's own files in `site/`, so
+  both draw the same screens from the same code. It adds `app/session.js`
+  (Google sign-in through Supabase) and stamps the version.
+- `api/data.js` returns the newest snapshot, only to the owner's Google account.
+- `app/config.json` holds Supabase's address and publishable key. Both are
+  public by design and give no access to the data.
+- Vercel needs two environment variables: `DATABASE_URL` (the same pooler string
+  as the `APP_DATABASE_URL` GitHub secret) and `APP_OWNER_EMAIL`.
+- `tests/app/parity.js` opens every tab in both versions with the same data and
+  compares them. Run it after changing a screen or the sign-in.
+
 ## Checklist: what must work the same
 
 - [ ] Today: verdict, signals, today's plan, two-week strip, Last time and lift search

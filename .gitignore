@@ -9,3 +9,8 @@ site/data/
 *.plain.json
 garmin_tokens.json
 service-account*.json
+
+# The app (Vercel)
+node_modules/
+dist/
+.vercel/

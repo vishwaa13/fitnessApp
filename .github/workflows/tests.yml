@@ -32,6 +32,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
       - name: Site scripts parse
-        run: for f in site/*.js; do node --check "$f" || exit 1; done
+        run: for f in site/*.js app/*.js app/*.mjs api/*.js; do node --check "$f" || exit 1; done
       - name: JavaScript tests (food sheet Apps Script, lift search)
         run: for f in tests/js/*.test.js; do node "$f" || exit 1; done
+      - name: App (builds, and only the owner gets data)
+        run: npm ci && npm run build && node --test tests/app/data.test.js

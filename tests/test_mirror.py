@@ -1,6 +1,7 @@
 """The copy into the app's database, against a real Postgres (TEST_DATABASE_URL)."""
 
 import copy
+import json
 import os
 
 import pytest
@@ -31,7 +32,7 @@ def conn():
 def test_the_app_reads_back_exactly_what_the_dashboard_published(conn):
     data = demo.build(load_config(), NOW)
     assert mirror.copy(URL, data, STATE, FOOD, {"gym logs": "1/10\nSquat 100 X 5", "none": None}) == "ok"
-    assert mirror.latest(conn) == data
+    assert json.dumps(mirror.latest(conn)) == json.dumps(data)       # the order too: screens list things in it
     assert conn.execute("select doc from app.food_entries").fetchone()[0] == FOOD["entries"]["a"]
     assert conn.execute("select name, body from app.notes").fetchall() == [("gym logs", "1/10\nSquat 100 X 5")]
 
@@ -57,6 +58,17 @@ def test_the_garmin_login_is_never_copied_and_other_roles_are_shut_out(conn):
     tables = conn.execute("select relname, relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace "
                           "where n.nspname = 'app' and relkind = 'r'").fetchall()
     assert len(tables) == 7 and all(rls for _, rls in tables)
+
+
+@needs_db
+def test_a_database_from_the_first_version_is_converted_and_keeps_its_snapshots(conn):
+    conn.execute(mirror.SCHEMA)
+    conn.execute("alter table app.snapshots alter column doc type jsonb using doc::jsonb")
+    conn.execute("insert into app.snapshots (generated_at, doc) values (now(), '{\"old\": 1}')")
+    data = {"generated_at": NOW.isoformat(), "z": 1, "a": 2}
+    assert mirror.copy(URL, data, STATE, FOOD, {}) == "ok"
+    assert list(mirror.latest(conn)) == ["generated_at", "z", "a"]
+    assert conn.execute("select doc from app.snapshots order by id limit 1").fetchone()[0] == {"old": 1}
 
 
 @needs_db

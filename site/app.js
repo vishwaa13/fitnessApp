@@ -65,6 +65,7 @@
   async function fresh() {
     const meta = document.querySelector('meta[name="site-version"]');
     if (!meta) return true;                                    // running locally, not deployed
+    if (/[?&](code|error)=/.test(location.search)) return true;  // back from the app's sign-in: a reload would lose it
     const v = await fetchJson("version.json?t=" + Date.now());
     if (!v || !v.version || v.version === meta.content) return true;
     const tried = "morningcheck.reloaded." + v.version;
@@ -75,6 +76,7 @@
   async function boot() {
     if (window.__MORNING_CHECK_DATA__) return start(window.__MORNING_CHECK_DATA__);
     if (!(await fresh())) return;
+    if (window.AppSession) return openApp();                   // the app (app/session.js); never on the dashboard
     const forceDemo = location.hash === "#demo";
     const env = forceDemo ? null : await fetchJson("data/data.enc.json");
     if (env && env.ct) {
@@ -88,6 +90,15 @@
     if (demo) return start(demo);
     app.replaceChildren(h("div", { class: "lock" }, h("h2", null, "No data yet"),
       h("p", { class: "note" }, "The daily GitHub Action hasn't published anything. Run the \"Refresh dashboard\" workflow once from the Actions tab.")));
+  }
+  async function openApp() {
+    const { data, problem, signIn } = await window.AppSession.load();
+    if (data) return start(data);
+    app.replaceChildren(h("div", { class: "lock" },
+      h("p", { class: "eyebrow" }, "Morning Check"), h("h2", null, signIn ? "Sign in to your app" : "Can't open the app right now"),
+      problem ? h("p", { class: "note", role: "alert" }, problem) : null,
+      h("button", { class: "btn", type: "button", onclick: () => (signIn ? window.AppSession.signIn() : location.reload()) },
+        signIn ? "Sign in with Google" : "Try again")));
   }
   function lockScreen(env) {
     const input = h("input", { type: "password", id: "pass", autocomplete: "current-password", placeholder: "Passphrase", "aria-label": "Passphrase" });
@@ -142,6 +153,7 @@
       h("div", { class: "top-meta" },
         h("span", null, "Updated " + gen.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })),
         ageH > 26 && !d.demo ? chip("amber", "Stale") : null,
+        window.AppSession ? h("button", { class: "linkbtn", onclick: () => window.AppSession.signOut() }, "Sign out") : null,
         !d.demo && store.get(PASS_KEY) ? h("button", { class: "linkbtn", onclick: () => { store.del(PASS_KEY); location.reload(); } }, "Lock") : null));
     const banner = d.demo
       ? h("div", { class: "banner" }, h("strong", null, "Demo data. "), "Nothing here is yours yet. Add your Garmin, Keep and Calendar secrets (see the README) and the next run publishes your real numbers.")
