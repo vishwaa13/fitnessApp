@@ -339,7 +339,7 @@
     const back = inj.coming_back || [];
     if (!back.length) return null;
     return h("p", { class: "note" }, h("strong", null, "Rested 2+ weeks: "),
-      back.map(b => `${b.part} (${b.days} days)`).join(", ") + ". Start 10–15% lighter when you go back; the targets on your watch already do.");
+      back.map(b => `${b.part} (${b.days} days)`).join(", ") + ". Start 10–15% lighter when you go back.");
   }
   // Only when something needs you: lines that were skipped, or a workout that didn't reach the watch.
   function gymLogNotes(ov) {
@@ -1299,7 +1299,7 @@
         h("p", { class: "row-sub" }, "\u201c" + p.text + "\u201d" + (p.returning
           ? ` It came on your first ${p.body_part} session in ${p.returning.gap} days (last ${C.fmtDay(p.returning.last)}).` : "")
           + (p.active && p.affects.length
-          ? ` Lifts that load the ${p.body_part} are backed off 10% until ${day(p.until)}, also in the workouts on your watch.` : ""))))),
+          ? ` Go about 10% lighter on lifts that load the ${p.body_part} until ${day(p.until)}.` : ""))))),
       h("p", { class: "small muted" }, "A pain line in the gym log raises the risk for two weeks. If it doesn't settle, get it looked at."));
   }
   // A heat cell: one sequential hue, light (few) to dark (many); the number is always printed.

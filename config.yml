@@ -103,8 +103,8 @@ overload:
   # weeks (up to 6, most done first). To choose them yourself, list them in order:
   #   main_lifts: [Squat, Bench press, RDL, Pull-ups]
   main_lifts: []
-  upload_to_garmin: true
-  schedule_on_calendar: true    # put "up next" on the Garmin calendar on your next gym day
+  upload_to_garmin: false       # true: send the next session's targets to the watch as strength workouts
+  schedule_on_calendar: false   # true: also put "up next" on the Garmin calendar on your next gym day
   write_activity_descriptions: true
   rest_seconds: 120
   default_increment: 2.5
