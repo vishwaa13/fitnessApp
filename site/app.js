@@ -5,12 +5,10 @@
   const C = window.Charts;
   const app = document.getElementById("app");
   const PASS_KEY = "morningcheck.pass";
-  const TABS = [["today", "Today"], ["food", "Food"], ["month", "Month"], ["events", "Events"], ["recovery", "Recovery"], ["tournaments", "Tournaments"], ["strength", "Strength"], ["load", "Load & injury"]];
+  const TABS = [["today", "Today"], ["food", "Food"], ["month", "Month"], ["events", "Events"], ["strength", "Strength"], ["load", "Load & injury"]];
   let DATA = null;
   let CAN_REFRESH = false;  // only in the app, which can refresh itself
   let PASS = null;          // kept in memory to seal the food log with the same passphrase
-  let recRange = 90;
-  let recMetric = "hrv";
   let monthIdx = null, monthPick = null, weekIdx = null;
 
   // ---------- tiny DOM helper (strings always go in as text) ----------
@@ -153,7 +151,7 @@
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") foodSync(); });
   }
   function currentTab() {
-    const id = location.hash.replace("#", "");
+    const id = location.hash.replace("#", "").replace("tournaments", "events");   // older links
     return TABS.some(([k]) => k === id) ? id : "today";
   }
   function render() {
@@ -207,7 +205,7 @@
     const tab = currentTab();
     document.querySelectorAll(".tab").forEach((b, i) => b.setAttribute("aria-selected", String(TABS[i][0] === tab)));
     panel.replaceChildren();
-    ({ today: renderToday, food: renderFood, month: renderMonth, events: renderEvents, recovery: renderRecovery, tournaments: renderTournaments, strength: renderStrength, load: renderLoad })[tab](panel);
+    ({ today: renderToday, food: renderFood, month: renderMonth, events: renderEvents, strength: renderStrength, load: renderLoad })[tab](panel);
   }
   const go = id => h("a", { href: "#" + id }, "Open");
 
@@ -252,7 +250,7 @@
     const counts = t.strip.reduce((a, s) => ((a[s.status] = (a[s.status] || 0) + 1), a), {});
 
     panel.append(h("div", { class: "grid2" },
-      h("div", { class: "stack" }, calendarCard(t), stripCard()),
+      h("div", { class: "stack" }, todaySoFar(d), stripCard()),
       h("div", { class: "stack" }, reviewOnToday(d), injurySummary(d.injury), lastTimeCard(d.overload), latestTournament(d.tournaments))));
 
     function stripCard() {
@@ -291,8 +289,7 @@
     out.push(sect("What you did that day"));
     const did = [];
     if (s.activities && s.activities.length) did.push(h("div", { class: "rows" }, s.activities.map(activityLine)));
-    if (s.gym && s.gym.length) did.push(h("div", { class: "rows" }, s.gym.map(g => h("div", { class: "row" },
-      h("span", { class: "row-title" }, g.name), h("span", { class: "num small muted" }, g.sets)))));
+    if (s.gym && s.gym.length) did.push(h("div", { class: "rows" }, s.gym.map(gymLine)));
     if (s.notes && s.notes.length) did.push(h("p", { class: "note" }, h("strong", null, "Noted: "), s.notes.join(" · ")));
     out.push(...(did.length ? did : [h("p", { class: "note" }, "Nothing recorded: a rest day, or the watch hasn't synced it yet.")]));
     return out;
@@ -301,33 +298,29 @@
     if (allDay || String(v).length <= 10) return "All day";
     return new Date(v).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   }
-  function calendarCard(t) {
-    const card = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Today's plan"),
-      t.calendar ? chip("plain accent", { apply: "Auto-swap on", suggest: "Suggest only", off: "Swapper off" }[t.mode] || t.mode) : null));
-    if (!t.calendar) {
-      card.append(h("p", { class: "note" }, t.status === "red"
-        ? "Today is red. Swap any intervals, tempo or heavy lifting for an easy Z2 session or mobility. Connect Google Calendar (README, step 4) and this happens automatically."
-        : "Connect Google Calendar (README, step 4) to let the readiness swapper move hard sessions off red days."));
-      return card;
-    }
-    if (t.actions.length) {
-      card.append(h("div", { class: "rows" }, t.actions.map(a => h("div", { class: "row" },
-        h("div", null,
-          h("span", { class: "strike" }, a.title), h("span", { class: "arrow" }, "→"),
-          h("span", { class: "row-title" }, a.light.title)),
+  // What today looks like so far: training from the last refresh, food straight from the food log.
+  function todaySoFar(d) {
+    const iso = localToday();
+    const x = d.today_date === iso ? d.today.strip[d.today.strip.length - 1] : null;
+    const acts = (x && x.activities) || [], gym = (x && x.gym) || [], notes = (x && x.notes) || [];
+    const at = new Date(d.generated_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const mins = sum(acts, "duration_min");
+    return h("section", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", null, "Today so far"), h("span", { class: "small muted" }, day(iso))),
+      // The calendar was changed for you, or should be: never leave that unsaid.
+      x && d.today.actions.length ? h("div", { class: "rows" }, d.today.actions.map(a => h("div", { class: "row" },
+        h("div", null, h("span", { class: "strike" }, a.title), h("span", { class: "arrow" }, "→"), h("span", { class: "row-title" }, a.light.title)),
         chip(String(a.status).startsWith("applied") ? "green" : String(a.status).startsWith("failed") ? "red" : "plain", a.status),
-        h("p", { class: "row-sub" }, (a.moved_to ? `Hard session moved to ${day(a.moved_to)} at ${timeOf(a.start, a.all_day)}. ` : "No free day this week, so it was replaced, not moved. ") + (a.light.description || ""))))));
-    } else {
-      card.append(h("p", { class: "note" }, t.status === "red" ? "Red day, but there's no hard session left on today's calendar." : "Nothing to change today."));
-    }
-    if (t.week && t.week.length) {
-      card.append(h("h3", null, "Coming up"), h("div", { class: "rows" }, t.week.slice(0, 8).map(ev => h("div", { class: "row" },
-        h("div", null, h("span", { class: "row-title" }, ev.title), h("span", { class: "muted small" }, " · " + day(ev.start) + ", " + timeOf(ev.start, ev.all_day))),
-        chip(ev.kind === "protected" ? "plain accent" : ev.kind === "hard" ? "amber" : "green",
-          ev.kind === "protected" ? "Event" : ev.kind === "hard" ? "Hard" : ev.role === "light" ? "Swapped in" : "Easy")))));
-    }
-    return card;
+        a.moved_to ? h("p", { class: "row-sub" }, `Red day: hard session moved to ${day(a.moved_to)}.`) : null))) : null,
+      foodBit(() => { const f = dayFood(iso); return h("div", { class: "tiles three" }, foodTiles(f),
+        tile("Training load", x ? fmt(x.load || 0) : "–", acts.length ? `${acts.length} activit${acts.length === 1 ? "y" : "ies"} · ${hm(mins)}` : "nothing recorded yet")); }),
+      acts.length ? [sect("Training"), h("div", { class: "rows" }, acts.map(activityLine))] : null,
+      gym.length ? [sect("Gym"), h("div", { class: "rows" }, gym.map(gymLine))] : null,
+      notes.length ? h("p", { class: "note" }, h("strong", null, "Noted: "), notes.join(" · ")) : null,
+      foodBit(() => { const f = dayFood(iso); return f.xs.length ? [sect(f.drinks ? "Food and drink" : "Food"), foodRows(f)] : null; }),
+      h("p", { class: "small muted" }, x ? `Training and gym as of ${at}. Food is live · ` : "No refresh yet today, so training is missing. Food is live · ", go("food")));
   }
+  const gymLine = g => h("div", { class: "row" }, h("span", { class: "row-title" }, g.name), h("span", { class: "num small muted" }, g.sets));
   const FLAG_WORDS = { acwr: "load spike", rest: "too few rest days", b2b: "back-to-back hard days", monotony: "monotony",
     hrv: "low HRV", volume: "gym volume jump", return: "first session after a break", soreness: "soreness", alcohol: "alcohol", pain: "pain" };
   function injurySummary(inj) {
@@ -409,7 +402,7 @@
     return h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", null, t.name), h("span", { class: "small muted" }, `${day(t.start)}${t.days > 1 ? " – " + day(t.end) : ""}`)),
       h("p", { class: "note" }, `${t.games.length} games, load ${fmt(t.total_load)}. ` + reboundText(t)),
-      h("p", { class: "small muted" }, go("tournaments")));
+      h("p", { class: "small muted" }, go("events")));
   }
   function reboundText(t) {
     if (t.rebound_status === "rebounded") return `HRV back to baseline after ${t.rebound_days} day${t.rebound_days === 1 ? "" : "s"}.`;
@@ -438,22 +431,21 @@
         h("p", { class: "row-sub" }, [f.code, f.from ? "from " + f.from : null].filter(Boolean).join(" · ")));
     }));
   }
+  // Coming up first, then the ones you've played.
   function renderEvents(panel) {
     const evs = DATA.events || [];
     const travel = DATA.travel || [];
-    const travelCard = travel.length ? h("section", { class: "card" }, h("h2", null, "Other flights"), flightRows(travel),
-      h("p", { class: "small muted" }, "Times are shown in your phone's time zone.")) : null;
-    if (!evs.length) {
-      const cal = (DATA.sources || {}).calendar || "";
-      panel.append(h("section", { class: "card" }, h("h2", null, "No upcoming events"),
-        h("p", { class: "note" }, cal.startsWith("ok")
-          ? "Nothing in the next year matches your event words (tryouts, Pesca, Disco, EBUCC, hat…). Add more words under events.keywords in config.yml."
-          : "Events come from your Google Calendar, which isn't connected yet. Fix the calendar connection (see the footer for the error), then the next run fills this tab.")), travelCard);
-      return;
-    }
+    const cal = (DATA.sources || {}).calendar || "";
     panel.append(h("div", { class: "stack" },
-      h("p", { class: "note" }, "Future frisbee events from your calendar. Put the venue or town in a calendar entry's location field and it shows here. Hard sessions are never moved onto these days or the day before."),
-      h("div", { class: "grid2" }, evs.map(eventCard)), travelCard));
+      h("h2", { class: "part" }, "Coming up"),
+      evs.length ? h("div", { class: "grid2" }, evs.map(eventCard))
+        : h("section", { class: "card" }, h("p", { class: "note" }, cal.startsWith("ok")
+          ? "No events in the next year. An event shows here when its calendar title has one of your event words (tryouts, Pesca, Disco, EBUCC, hat…)."
+          : "Events come from your Google Calendar, which isn't connected right now. The footer shows the error.")),
+      travel.length ? h("section", { class: "card" }, h("h2", null, "Other flights"), flightRows(travel),
+        h("p", { class: "small muted" }, "Times are shown in your phone's time zone.")) : null,
+      h("h2", { class: "part" }, "Played"),
+      pastTournaments()));
   }
   function eventCard(e) {
     const i = e.info;
@@ -482,112 +474,10 @@
         h("p", { class: "small muted" }, "Times are shown in your phone's time zone.")] : null);
   }
 
-  // ---------- Recovery ----------
-  function renderRecovery(panel) {
-    const rec = DATA.recovery;
-    const rows = rec.timeline.slice(-recRange);
-    const tags = Object.keys(rec.tag_labels || {}).filter(k => rows.some(r => r.tags.includes(k)));
-    const rangeSeg = h("div", { class: "seg", role: "group", "aria-label": "Date range" },
-      [30, 90, 180].map(n => h("button", { "aria-pressed": String(recRange === n), onclick: () => { recRange = n; renderTab(); } }, `${n} days`)));
-    const hrvChart = h("div", { class: "chart" });
-    const sleepChart = h("div", { class: "chart" });
-    panel.append(h("div", { class: "filters" }, rangeSeg), h("div", { class: "stack", style: "margin-top:14px" },
-      h("section", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", null, "Overnight HRV"), h("span", { class: "small muted" }, "Ticks mark the evening before")),
-        h("div", { class: "legend" }, h("span", null, h("i", { style: "background:var(--accent)" }), "HRV (ms)"), h("span", null, h("i", { class: "box", style: "background:var(--accent)" }), "Garmin baseline band")),
-        hrvChart),
-      h("section", { class: "card" }, h("h2", null, "Sleep score"), sleepChart),
-      bedtimeCard(rec),
-      effectsCard(rec)));
-    const extraTip = r => r.tags.length ? [{ label: "After: " + r.tags.map(k => rec.tag_labels[k] || k).join(", ") }] : [];
-    C.line(hrvChart, {
-      data: rows, label: "Overnight HRV", height: 230, fmt: v => Math.round(v),
-      series: [{ key: "hrv", label: "HRV", color: "var(--accent)", unit: "ms" }],
-      band: { low: "hrv_low", high: "hrv_high", label: "Baseline band" },
-      rugs: tags.map(k => ({ label: rec.tag_labels[k], test: r => r.tags.includes(k) })),
-      extraTip,
-    });
-    C.line(sleepChart, {
-      data: rows, label: "Sleep score", height: 180, fmt: v => Math.round(v), yMax: 100,
-      series: [{ key: "sleep_score", label: "Sleep score", color: "var(--sleep)" }], extraTip,
-    });
-  }
-  function effectsCard(rec) {
-    const metricInfo = { hrv: ["HRV", "ms", false], sleep_score: ["Sleep score", "pts", false], rhr: ["Resting HR", "bpm", true] };
-    const [mLabel, unit, higherIsWorse] = metricInfo[recMetric];
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "Metric" },
-      Object.entries(metricInfo).map(([k, v]) => h("button", { "aria-pressed": String(recMetric === k), onclick: () => { recMetric = k; renderTab(); } }, v[0])));
-    const chart = h("div", { class: "chart" });
-    const effects = rec.effects.slice().sort((a, b) => ((a[recMetric] || {}).delta ?? 99) - ((b[recMetric] || {}).delta ?? 99));
-    const table = h("table", null,
-      h("thead", null, h("tr", null, h("th", null, "Evening before"), h("th", { class: "num" }, "Nights"), h("th", { class: "num" }, "HRV"), h("th", { class: "num" }, "Sleep"), h("th", { class: "num" }, "RHR"), h("th", null, "Read"))),
-      h("tbody", null, rec.effects.map(e => h("tr", null,
-        h("td", null, e.label, e.overlaps && e.overlaps.length ? h("div", { class: "small muted" }, "Mostly with " + e.overlaps.map(o => (rec.tag_labels[o.key] || o.key).toLowerCase()).join(", ")) : null),
-        h("td", { class: "num" }, e.hrv.n),
-        h("td", { class: "num" }, e.hrv.delta != null ? signed(e.hrv.delta) + " ms" : "–"),
-        h("td", { class: "num" }, e.sleep_score.delta != null ? signed(e.sleep_score.delta) : "–"),
-        h("td", { class: "num" }, e.rhr.delta != null ? signed(e.rhr.delta) : "–"),
-        h("td", null, confidenceText(e.hrv.confidence))))));
-    const card = h("section", { class: "card" },
-      h("div", { class: "card-head" }, h("h2", null, "What hits your recovery"), seg),
-      h("p", { class: "note" }, `Next-morning ${mLabel === "HRV" ? mLabel : mLabel.toLowerCase()} after each kind of evening, compared with your own 21-day baseline. Whiskers show the 90% range; bars that cross zero aren't a reliable effect yet.`),
-      chart, h("div", { class: "tablewrap" }, table),
-      h("p", { class: "small muted" }, "Alcohol comes from Garmin lifestyle logging or your \"recovery tags\" Keep note (lines like \"27/09 alcohol\"). Late training, travel and tournament days are detected from your activities."));
-    requestAnimationFrame(() => C.diverging(chart, {
-      label: "Effect on " + mLabel, unit, higherIsWorse,
-      rows: effects.map(e => {
-        const m = e[recMetric] || {};
-        return {
-          label: e.label, value: m.confidence === "too_few" ? null : m.delta,
-          lo: m.ci ? m.ci[0] : null, hi: m.ci ? m.ci[1] : null, muted: m.confidence !== "clear",
-          tip: [{ head: true, label: e.label }, { value: signed(m.delta) + " " + unit, label: mLabel + " vs baseline" },
-            { value: m.ci ? `${signed(m.ci[0])} to ${signed(m.ci[1])}` : "–", label: "90% range" }, { value: String(m.n), label: "tagged nights" }],
-        };
-      }),
-    }));
-    return card;
-  }
-  // ---------- Bedtime consistency ----------
   function hm(minutes) {
     const m = Math.abs(Math.round(minutes));
     return m >= 60 ? `${Math.floor(m / 60)}h` + (m % 60 ? String(m % 60).padStart(2, "0") : "") : `${m} min`;
   }
-  function bedtimeCard(rec) {
-    const b = rec.bedtime;
-    if (!b || !b.nights || b.nights.length < 3) {
-      return h("section", { class: "card" }, h("h2", null, "Bedtime consistency"),
-        h("p", { class: "note" }, "Waiting for sleep times from Garmin. They fill in over the next few refreshes, going back four months."));
-    }
-    const chart = h("div", { class: "chart" });
-    const late = (rec.effects || []).find(e => e.key === "late_bed");
-    let effect = "Not enough late nights yet to say what they do to your HRV.";
-    if (late && late.hrv && late.hrv.delta != null && late.hrv.confidence !== "too_few") {
-      effect = `Mornings after a late bedtime: HRV ${signed(late.hrv.delta)} ms (${signed(late.hrv.delta_pct, 0)}%) and sleep score ${signed(late.sleep_score.delta)} against your baseline, over ${late.hrv.n} nights. ${confidenceText(late.hrv.confidence)}.`
-        + (late.overlaps && late.overlaps.length ? ` These nights mostly come with ${late.overlaps.map(o => (rec.tag_labels[o.key] || o.key).toLowerCase()).join(" and ")}, so that's part of it.` : "");
-    }
-    const card = h("section", { class: "card" },
-      h("div", { class: "card-head" }, h("h2", null, "Bedtime consistency"), h("span", { class: "small muted" }, `Last ${b.n} nights`)),
-      h("div", { class: "tiles" },
-        tile("Usual bedtime", b.usual_bed || "–", "median"),
-        tile("Usual wake time", b.usual_wake || "–", "median"),
-        tile("Bedtime spread", b.bed_sd != null ? "±" + hm(b.bed_sd) : "–", "under 30 min is steady"),
-        tile("Weekend shift", b.weekend_shift != null ? (b.weekend_shift >= 0 ? "+" : "−") + hm(b.weekend_shift) : "–", "Fri/Sat nights vs the rest"),
-        tile("Late nights", `${b.late_nights} / ${b.n}`, `${hm(b.late_by)}+ after your usual time`)),
-      h("div", { class: "legend" }, h("span", null, h("i", { class: "box", style: "background:var(--accent);opacity:1" }), "Asleep → awake"),
-        h("span", null, h("i", { class: "box", style: "background:var(--seq2);opacity:1" }), `Late bedtime (${hm(b.late_by)}+ after usual)`),
-        b.usual_bed ? h("span", null, h("i", { class: "line-key" }), `Usual bedtime ${b.usual_bed}`) : null),
-      chart,
-      h("p", { class: "note" }, effect));
-    const usual = b.nights.map(n => n.bed_m).sort((x, y) => x - y)[Math.floor(b.nights.length / 2)];
-    requestAnimationFrame(() => C.ranges(chart, {
-      data: b.nights, label: "Sleep times", height: 220,
-      refLine: b.usual_bed ? { y: usual, label: "" } : null,
-      tip: n => [{ head: true, label: day(n.date) }, { value: `${n.bed} → ${n.wake}`, label: "asleep → awake" },
-        { value: hm(n.hours * 60), label: "in bed asleep" }].concat(n.late ? [{ label: "Late bedtime" }] : []),
-    }));
-    return card;
-  }
-
   // ---------- Card pieces ----------
   // Head band: a tinted strip with a kicker naming what the card is about (styles: .kind-*).
   function band(kicker, title, sub, right) {
@@ -655,7 +545,10 @@
       cells.forEach(([k, b]) => b.setAttribute("aria-pressed", String(k === iso)));
       const x = byDate[iso];
       dayCard.className = "card kind kind-" + (STATUS_MARK[x.status] ? x.status : "unknown");
-      dayCard.replaceChildren(band("Selected day", day(iso), null, chip(x.status, STATUS_WORD[x.status])), ...dayDetail(x, false));
+      dayCard.replaceChildren(band("Selected day", day(iso), null, chip(x.status, STATUS_WORD[x.status])),
+        foodBit(() => { const f = dayFood(iso); return [h("div", { class: "tiles three" }, foodTiles(f), tile("Training load", fmt(x.load || 0), "that day")),
+          f.xs.length ? h("details", { class: "ate" }, h("summary", null, f.drinks ? "What you ate and drank" : "What you ate"), foodRows(f)) : null]; }),
+        ...dayDetail(x, false));
     }
     pick(monthPick);
     const nav = (step, label) => h("button", { type: "button", class: "nav-btn", "aria-label": label, disabled: !months[monthIdx + step],
@@ -1002,6 +895,33 @@
     return food.busy;
   }
 
+  // ----- food on other tabs -----
+  // Redrawn when the log has loaded, and again when the sheet answers.
+  let foodBits = [];
+  function foodBit(draw) {
+    const el = h("div", { class: "food-bit" });
+    const paint = () => fill(el, draw());
+    foodBits.push([el, paint]);
+    if (food.log) paint();
+    else foodLoad().then(paint);
+    if (!food.syncedAt || Date.now() - Date.parse(food.syncedAt) > 3e5) foodLoad().then(() => { if (!food.busy && food.state !== "error") foodSync(); });
+    return el;
+  }
+  function dayFood(iso) {
+    const xs = food.log ? entriesOn(iso) : [];
+    return { xs, kcal: sum(xs, "kcal"), protein: sum(xs, "protein"), drinks: xs.some(e => e.slot === "alcohol") };
+  }
+  function foodTiles(f) {
+    const t = (DATA.food && DATA.food.targets) || {};
+    const none = food.state === "error" || food.state === "offline" ? "food log not synced" : "nothing logged";
+    return [tile("Calories", f.xs.length ? kc(f.kcal) : "–", f.xs.length ? (t.kcal ? `of ${goalText(t.kcal)} kcal` : "kcal") : none),
+      tile("Protein", f.xs.length ? `${kc(f.protein)} g` : "–", f.xs.length && t.protein ? `of ${goalText(t.protein)} g` : null)];
+  }
+  const foodRows = f => h("div", { class: "rows" }, SLOTS.map(([id, name]) => [name, f.xs.filter(e => e.slot === id)]).filter(([, xs]) => xs.length)
+    .map(([name, xs]) => h("div", { class: "row" },
+      h("div", null, h("span", { class: "row-title" }, name), h("div", { class: "small muted" }, xs.map(e => e.name).join(", "))),
+      h("span", { class: "num small" }, `${kc(sum(xs, "kcal"))} kcal`))));
+
   // ----- the tab -----
   async function renderFood(panel) {
     if (!foodDay) foodDay = localToday();
@@ -1021,6 +941,8 @@
   }
   const foodShown = () => foodView && document.body.contains(foodView.dayCard);
   function paintFood() {
+    foodBits = foodBits.filter(([el]) => document.body.contains(el));
+    foodBits.forEach(([, paint]) => paint());
     if (!foodShown()) return;
     paintDay();
     paintWeek();
@@ -1255,12 +1177,11 @@
   }
 
   // ---------- Tournaments ----------
-  function renderTournaments(panel) {
+  function pastTournaments() {
     const ts = DATA.tournaments || [];
     if (!ts.length) {
-      panel.append(h("section", { class: "card" }, h("h2", null, "No tournaments found yet"),
-        h("p", { class: "note" }, "A tournament is two or more games on consecutive days away from home (or three games, or two in one day). Games are activities of a team-sport type or with words like \"game\" or \"Burla\" in the name. Add missed ones under tournaments.manual in config.yml.")));
-      return;
+      return h("section", { class: "card" },
+        h("p", { class: "note" }, "No tournaments found yet. A tournament is two or more games on a weekend, away from home or on one day, or three or more in a row. On weekdays it needs three games in one day, so regular training doesn't count. Add missed ones under tournaments.manual in config.yml."));
     }
     const maxReb = Math.max(1, ...ts.map(t => t.rebound_days || 0));
     const season = h("section", { class: "card" },
@@ -1276,7 +1197,7 @@
             ? [h("span", { class: "databar", style: `width:${Math.round((t.rebound_days / maxReb) * 60)}px` }), `${t.rebound_days} d`]
             : h("span", { class: "muted" }, { pending: "not yet", not_within_14d: "> 14 d", no_hrv: "no HRV" }[t.rebound_status]))))))),
       h("p", { class: "small muted" }, "Fade compares the last day with the first (heart rate as % of max). Rebound counts mornings until HRV is back within 5% of the week before."));
-    panel.append(h("div", { class: "stack" }, season, ts.map((t, i) => tournamentDetail(t, i === 0))));
+    return [season, ts.map((t, i) => tournamentDetail(t, i === 0 && !(DATA.events || []).length))];
   }
   function tournamentDetail(t, open) {
     const chart = h("div", { class: "chart" });

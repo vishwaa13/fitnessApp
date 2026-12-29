@@ -2,7 +2,9 @@
 
 A tournament is a cluster of game activities on consecutive days at the same
 place. A cluster counts when it has 2+ games and is away from home, has 3+
-games, or has 2+ games on one day. Tournaments listed under
+games, or has 2+ games on one day. Without a Saturday or Sunday in it, it needs
+3+ games on one day: otherwise it is regular training on two weekdays in a row,
+like every Wednesday and Thursday. Tournaments listed under
 ``tournaments.manual`` in config.yml are always reported.
 """
 
@@ -97,6 +99,8 @@ def detect(activities: list[dict], cfg: dict, home: tuple[float, float] | None) 
     found = []
     for c in clusters:
         per_day = Counter(a["date"] for a in c)
+        if max(per_day.values()) < 3 and not any(d(a["date"]).weekday() >= 5 for a in c):
+            continue      # weekdays only
         if len(c) >= 2 and (_away(c, home) or len(c) >= 3 or max(per_day.values()) >= 2):
             found.append(c)
     for m, start, end, acts in manual:

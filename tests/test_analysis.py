@@ -66,6 +66,20 @@ def test_weekly_practices_are_not_tournaments():
     assert tournaments.build(acts, [], CFG["tournaments"], HOME, 190, TODAY) == []
 
 
+def test_training_two_weekdays_in_a_row_is_not_a_tournament():
+    wed = date(2026, 9, 2)
+    pairs = [act(10 * w + k, wed + timedelta(days=7 * w + k), name="Ultimate", coords=(48.0, 2.0)) for w in range(4) for k in (0, 1)]   # away from home too
+    assert tournaments.build(pairs, [], CFG["tournaments"], HOME, 190, TODAY) == []
+    twice = [act(100 + k, wed + timedelta(days=k // 2), name="Ultimate") for k in range(4)]                  # two recordings each evening
+    assert tournaments.build(twice, [], CFG["tournaments"], HOME, 190, TODAY) == []
+
+
+def test_weekend_and_full_weekday_tournaments_still_count():
+    friday = [act(k, date(2026, 9, 4) + timedelta(days=k), name="Ultimate", coords=(48.0, 2.0)) for k in (0, 1)]        # Fri + Sat, away
+    midweek = [act(20 + k, date(2026, 9, 9), name="Ultimate") for k in range(3)]                                       # three games on a Wednesday
+    assert len(tournaments.build(friday + midweek, [], CFG["tournaments"], HOME, 190, TODAY)) == 2
+
+
 def test_manual_tournament():
     cfg = {**CFG["tournaments"], "manual": [{"name": "Hat", "start": "2026-09-05", "end": "2026-09-06"}]}
     acts = [act(1, date(2026, 9, 5), name="Morning"), act(2, date(2026, 9, 6), name="Afternoon")]
