@@ -81,6 +81,11 @@ button, input, select { font: inherit; color: inherit; }
 .brand { font-family: var(--font-display); font-weight: 700; font-size: 1.1rem; letter-spacing: 0.02em; }
 .brand span { color: var(--muted); font-weight: 500; }
 .top-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
+.refresh { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; }
+.refresh:disabled { opacity: 0.7; cursor: progress; }
+.refresh:disabled .spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .refresh:disabled .spin { animation: none; } }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent-ink); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
 .banner { background: var(--warn-bg); color: var(--ink); border-radius: 10px; padding: 10px 14px; font-size: 0.92rem; margin-block: 4px 12px; }

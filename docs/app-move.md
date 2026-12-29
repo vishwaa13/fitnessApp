@@ -50,8 +50,8 @@ an hour from 5 to 22 Copenhagen time, within 15 minutes of the set time.
 | Value | What happens |
 |---|---|
 | `off`, or not set | Nothing. |
-| `watch` | Reads everything and compares its result with the dashboard's (`app.trials`). Changes nothing on Garmin or in the calendar; the app keeps showing the dashboard's data. |
-| `on` | The app does the whole job and shows "Refresh now". The dashboard's refresh only reads. |
+| `watch` | Reads everything and compares its result with the dashboard's (`app.trials`). Changes nothing on Garmin or in the calendar. The app keeps showing the dashboard's data, except after "Refresh": then it shows that result until something newer comes. |
+| `on` | The app does the whole job. The dashboard's refresh only reads. |
 
 - **Nothing happens twice.** Both share the record of moved sessions, uploads and
   descriptions. Switch over between refreshes, not during one.

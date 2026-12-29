@@ -51,10 +51,38 @@ def writes():
 def test_watching_changes_nothing_and_what_you_see_stays_the_dashboards(cfg, conn, tmp_path, monkeypatch):  # noqa: F811
     dashboard(cfg, tmp_path, monkeypatch)
     seen, done = json.dumps(mirror.latest(conn)), writes()
-    out = app(cfg, "watch", NOW + timedelta(hours=1))
+    out = app_refresh.run(cfg, URL, "watch", now=NOW + timedelta(hours=1))
     assert out == {"status": "ok", "differs": []}              # same engine, same data: no difference
     assert writes() == done and json.dumps(mirror.latest(conn)) == seen
     assert conn.execute("select count(*), max(array_length(differs, 1)) from app.trials").fetchone() == (1, None)
+
+
+def test_refresh_now_while_watching_shows_new_data_and_still_changes_nothing(cfg, conn, tmp_path, monkeypatch):  # noqa: F811
+    published = dashboard(cfg, tmp_path, monkeypatch)
+    done, at = writes(), NOW + timedelta(hours=1)
+    assert app_refresh.run(cfg, URL, "watch", now=at)["status"] == "ok"         # the hourly one isn't shown
+    assert mirror.latest(conn)["generated_at"] == published["generated_at"]
+    later(conn)
+    assert app(cfg, "watch", at)["status"] == "ok"
+    shown = mirror.latest(conn)
+    assert shown["generated_at"] == at.isoformat(timespec="minutes") and writes() == done
+    status = [(t["id"], t["garmin_status"], t.get("scheduled_for")) for t in shown["overload"]["templates"]]
+    assert status == [(t["id"], t["garmin_status"], t.get("scheduled_for")) for t in published["overload"]["templates"]]
+    assert "uploaded" in {s for _, s, _ in status} and shown["today"]["actions"] == published["today"]["actions"]
+    # The comparison is still with the dashboard, not with the app's own result.
+    assert mirror.latest(conn, by_dashboard=True)["generated_at"] == published["generated_at"]
+    dashboard(cfg, tmp_path, monkeypatch, NOW + timedelta(hours=2))
+    assert mirror.latest(conn)["generated_at"] == (NOW + timedelta(hours=2)).isoformat(timespec="minutes")
+
+
+def test_refresh_now_without_garmin_keeps_what_you_had(cfg, conn, tmp_path, monkeypatch):  # noqa: F811
+    published = dashboard(cfg, tmp_path, monkeypatch)
+    def down(self):
+        raise RuntimeError("down")
+    monkeypatch.setattr(FakeGarmin, "connect", down)
+    out = app(cfg, "watch", NOW + timedelta(hours=1))
+    assert out["status"] == "error" and "Garmin didn't answer" in out["why"]
+    assert mirror.latest(conn)["generated_at"] == published["generated_at"]
 
 
 def test_a_difference_is_named_without_its_values(cfg, conn, tmp_path, monkeypatch):  # noqa: F811
