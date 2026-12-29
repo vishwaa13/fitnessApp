@@ -62,7 +62,7 @@ def test_a_difference_is_named_without_its_values(cfg, conn, tmp_path, monkeypat
     other = json.loads(json.dumps(data))
     other["overload"]["last_time"] = []
     other["calendar"]["days"][3]["load"] = 999
-    assert app_refresh.compare(other, data) == ["past days", "last time"]
+    assert app_refresh.compare(other, data) == ["past days (load)", "last time (different entries)"]
     other["today_date"] = "2026-10-02"
     assert app_refresh.compare(other, data) == []              # different days can't be compared
 
