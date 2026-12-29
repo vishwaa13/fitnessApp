@@ -400,10 +400,6 @@ tbody tr.clickable:hover td { background: var(--surface-2); }
 .chart .dv-good { fill: var(--div-good); }
 .chart .dv-muted { opacity: 0.45; }
 .chart .whisker { stroke: var(--ink-2); stroke-width: 1.5; }
-.spark-cell svg { display: block; }
-.spark-cell .ln { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.spark-cell .spark-area { fill: var(--accent); opacity: 0.1; }
-.spark-cell .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.82rem; color: var(--ink-2); }
 .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
 .legend i.box { height: 10px; width: 12px; border-radius: 3px; opacity: 0.25; }
@@ -419,19 +415,7 @@ tbody tr.clickable:hover td { background: var(--surface-2); }
 .event-place { font-family: var(--font-display); font-size: 1.2rem; font-weight: 600; }
 
 /* Strength */
-.lifts { display: grid; gap: 0; }
-.lift { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr); gap: 4px 12px; padding-block: 10px; border-top: 1px solid var(--line); align-items: start; }
-.lift:first-child { border-top: 0; }
-.lift-name { font-weight: 600; }
-.lift-target { font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; }
-.lift-note { font-size: 0.8rem; color: var(--ink-2); }
-.multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
-.mult { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
-.mult-name { font-weight: 600; font-size: 0.92rem; }
-.mult-val { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; }
 @media (max-width: 560px) {
-  .lift { grid-template-columns: minmax(0, 1fr) auto; }
-  .lift .lift-last { grid-column: 1 / -1; order: 3; }
 }
 
 details.t { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }

@@ -1,6 +1,5 @@
-/* Small SVG chart kit: line (with band, rugs, crosshair), columns and
-   sparklines. Colors come from CSS custom properties so
-   both themes work; all labels are set with textContent. */
+/* Small SVG chart kit: line (with band, rugs, crosshair) and columns.
+   Colors come from CSS custom properties so both themes work; all labels are set with textContent. */
 (function () {
   const NS = "http://www.w3.org/2000/svg";
   const tip = document.createElement("div");
@@ -216,24 +215,5 @@
     });
   }
 
-  /* Tiny trend line with an emphasised endpoint. */
-  function spark(el, values, o) {
-    o = o || {};
-    el.replaceChildren();
-    const pts = values.map((v, i) => [i, v]).filter(p => p[1] != null);
-    if (pts.length < 2) return;
-    const W = o.width || 120, H = o.height || 32, pad = 5;
-    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, "aria-hidden": "true" }, el);
-    const vs = pts.map(p => p[1]);
-    const lo = Math.min(...vs), hi = Math.max(...vs);
-    const x = i => pad + (i / (values.length - 1)) * (W - 2 * pad);
-    const y = v => H - pad - (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * (H - 2 * pad);
-    const d = pts.map((p, k) => (k ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join("");
-    s("path", { d: d + `L${x(pts[pts.length - 1][0])},${H}L${x(pts[0][0])},${H}Z`, class: "spark-area" }, svg);
-    s("path", { d, class: "ln spark" }, svg);
-    const last = pts[pts.length - 1];
-    s("circle", { cx: x(last[0]), cy: y(last[1]), r: 3.5, class: "dot spark-dot" }, svg);
-  }
-
-  window.Charts = { line, columns, spark, showTip, hideTip, fmtDay, fmtDayLong, parseDay };
+  window.Charts = { line, columns, showTip, hideTip, fmtDay, fmtDayLong, parseDay };
 })();

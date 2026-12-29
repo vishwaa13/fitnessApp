@@ -71,7 +71,7 @@ const db = new Client({ connectionString: process.env.TEST_DATABASE_URL });
   await db.query("drop schema if exists app cascade; create schema app; create table app.snapshots (id bigint generated always as identity, doc json)");
   await db.query("insert into app.snapshots (doc) values ($1)", [demo]);
   const browser = await chromium.launch();
-  const TABS = ["today", "food", "month", "events", "strength", "load"];
+  const TABS = ["today", "food", "month", "events", "load"];
   for (const [name, opts] of [["phone", { viewport: { width: 390, height: 844 } }], ["desktop, dark", { viewport: { width: 1200, height: 900 }, colorScheme: "dark" }]]) {
     const dash = await open(browser, "site", opts), app = await open(browser, "dist", opts);
     await dash.fill("#pass", "pw"); await dash.click("button[type=submit]"); await dash.waitForSelector(".tabs");

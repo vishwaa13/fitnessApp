@@ -173,7 +173,7 @@ DB row 24x12, 24x12, 24x10
 
 Weight before or after the sets, `kg`/`lbs`, `3 sets of 5 at 100kg`, and a
 name on its own line followed by one set per line all work. Timed holds (`3x60s`) are skipped. Lines the
-parser can't read are listed on the Strength tab.
+parser can't read are listed under **Last time** on the Today tab.
 
 A bare `8 x 15` could be either way round. `overload.set_format: weight_x_reps`
 (set in `config.yml`) reads the first number as the weight, so `8 X 15` is 8 kg
